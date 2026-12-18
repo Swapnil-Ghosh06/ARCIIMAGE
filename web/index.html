@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cinis Discens — The Ash That Learns</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M16 2 L28 16 L16 30 L4 16 Z%22 fill=%22%23ff6a2a%22/%3E%3C/svg%3E" />
+  <meta name="description" content="A dark-fantasy action adventure: lead a squad through a haunted road to a dragon that learns how you fight — an on-device ML model in Rust + WebAssembly." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="numbers"></div>
+  <div id="lock" class="hidden"></div>
+
+  <div id="hud" class="hidden">
+    <div id="player-frame">
+      <div class="pf-name">Captain <span>Knight</span></div>
+      <div class="bar hp"><div id="hp-lag" class="lag"></div><div id="hp-fill" class="fill"></div><span id="hp-num"></span></div>
+      <div class="bar st"><div id="st-fill" class="fill"></div></div>
+    </div>
+    <div id="party">
+      <div class="member" data-c="brute"><div class="mn">Barbarian<span class="state"></span></div><div class="bar"><div class="fill"></div></div></div>
+      <div class="member" data-c="healer"><div class="mn">Mage<span class="state"></span></div><div class="bar"><div class="fill"></div></div></div>
+      <div class="member" data-c="ranger"><div class="mn">Rogue<span class="state"></span></div><div class="bar"><div class="fill"></div></div></div>
+    </div>
+    <div id="objective"><div class="ot">Objective</div><div id="obj-main"></div><div id="obj-sub"></div></div>
+    <div id="boss" class="hidden">
+      <div class="bn">Varekhal, The Ash That Learns</div>
+      <div class="bar"><div id="boss-lag" class="lag"></div><div id="boss-fill" class="fill"></div><i style="left:66%"></i><i style="left:33%"></i></div>
+      <div id="boss-atk"></div>
+    </div>
+    <div id="abilities">
+      <div class="ab"><kbd>LMB</kbd><span>Combo</span></div>
+      <div class="ab"><kbd>RMB</kbd><span>Whirlwind</span></div>
+      <div class="ab" id="ab-dodge"><kbd>Space</kbd><span>Roll</span></div>
+      <div class="ab"><kbd>Q</kbd><span>Guard</span></div>
+      <div class="ab" id="ab-potion"><kbd>F</kbd><span>Flask <b id="flask-n">3</b></span></div>
+      <div class="ab"><kbd>Tab</kbd><span>Lock on</span></div>
+    </div>
+    <div id="prompt" class="hidden"></div>
+    <div id="sub"></div>
+    <div id="toast"></div>
+  </div>
+
+  <div id="boss-card"><small>The dragon that remembers</small><h2>VAREKHAL</h2><p>The Ash That Learns</p></div>
+
+  <section id="loading" class="screen">
+    <h1>CINIS DISCENS</h1>
+    <div class="loadbar"><div id="load-fill"></div></div>
+    <p id="load-text">Raising the dead…</p>
+  </section>
+
+  <section id="title" class="screen hidden">
+    <div class="title-wrap">
+      <small class="kicker">A dark fantasy action adventure</small>
+      <h1>CINIS DISCENS</h1>
+      <h3>Varekhal, the ash that learns</h3>
+      <p class="pitch">Lead your squad down the haunted road to a dragon that studies how you fight. Every attempt, it learns. Who you protect, where you stand, which way you roll. Then it uses that against you.</p>
+      <p id="title-attempts" class="memory"></p>
+      <div class="buttons">
+        <button id="btn-begin" class="primary">Begin the hunt</button>
+        <button id="btn-controls">Controls</button>
+        <button id="btn-forget" class="ghost">Make it forget</button>
+      </div>
+      <p class="tech">The dragon's mind is a small learning model written in Rust and running in your browser as WebAssembly. No server. Nothing leaves your machine.</p>
+    </div>
+  </section>
+
+  <section id="controls" class="screen hidden">
+    <div class="panel">
+      <h2>Controls</h2>
+      <table>
+        <tr><td>Move</td><td><kbd>W A S D</kbd></td><td>Left stick</td></tr>
+        <tr><td>Camera</td><td>Mouse</td><td>Right stick</td></tr>
+        <tr><td>Sprint</td><td><kbd>Shift</kbd></td><td>L3</td></tr>
+        <tr><td>Light combo (3 hits)</td><td><kbd>LMB</kbd></td><td>X / RB</td></tr>
+        <tr><td>Whirlwind (heavy)</td><td><kbd>RMB</kbd></td><td>Y / RT</td></tr>
+        <tr><td>Roll (invulnerable)</td><td><kbd>Space</kbd></td><td>B</td></tr>
+        <tr><td>Guard</td><td><kbd>Q</kbd> hold</td><td>LB / LT</td></tr>
+        <tr><td>Drink flask</td><td><kbd>F</kbd></td><td>D-pad</td></tr>
+        <tr><td>Lock on</td><td><kbd>Tab</kbd> / MMB</td><td>R3</td></tr>
+        <tr><td>Revive ally</td><td><kbd>E</kbd> hold</td><td>A hold</td></tr>
+        <tr><td>Pause</td><td><kbd>Esc</kbd></td><td>Start</td></tr>
+      </table>
+      <p class="hint">Watch the ground. Every dragon attack is marked before it lands. Roll through, not away. Shrines refill your flasks.</p>
+      <button id="btn-controls-back">Back</button>
+    </div>
+  </section>
+
+  <section id="pause" class="screen hidden">
+    <div class="panel">
+      <h2>Paused</h2>
+      <label>Graphics <select id="opt-quality"><option value="high">High</option><option value="low">Performance</option></select></label>
+      <label>Camera sensitivity <input id="opt-sens" type="range" min="0.3" max="2.5" step="0.05" /></label>
+      <label>Invert camera Y <input id="opt-invert" type="checkbox" /></label>
+      <div class="buttons col">
+        <button id="btn-resume" class="primary">Resume</button>
+        <button id="btn-pause-controls">Controls</button>
+        <button id="btn-checkpoint">Return to shrine</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="dead" class="screen hidden">
+    <h1 class="fallen">FALLEN</h1>
+    <p id="dead-sub"></p>
+    <div class="journal"><h4>What Varekhal learned</h4><ul id="dead-journal"></ul></div>
+    <button id="btn-retry" class="primary">Rise again</button>
+  </section>
+
+  <section id="victory" class="screen hidden">
+    <h1 class="victory">VAREKHAL FALLS</h1>
+    <p id="win-stats"></p>
+    <div class="journal"><h4>What it learned before the end</h4><ul id="win-journal"></ul></div>
+    <button id="btn-again" class="primary">Fight it again (it remembers)</button>
+  </section>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

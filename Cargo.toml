@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["crates/mirror", "crates/sim", "crates/web", "crates/bench"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+[profile.dev]
+opt-level = 1
