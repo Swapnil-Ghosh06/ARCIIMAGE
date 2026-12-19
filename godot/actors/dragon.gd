@@ -41,7 +41,8 @@ var _head: Node3D
 var _hurt_shapes: Array[CollisionShape3D] = []
 var _airborne := false
 var _mats: Array = [] # [material, base emission, base energy] for the hit flash
-var _flash := 0.0
+var _flash_end := 0 # real-time ms, so hitstop does not stretch the flash
+const FLASH_MS := 120.0
 
 @onready var rig: Node3D = $Rig
 @onready var model: Node3D = $Rig/Model
@@ -85,7 +86,7 @@ func on_hit(dmg: int, from: Node3D) -> void:
 	var at := global_position.lerp(from.global_position, 0.6) + Vector3(0, 2.2, 0) if from else global_position + Vector3(0, 3, 0)
 	damaged.emit(d, mult > 1.0, at)
 	Sfx.play(&"hit_heavy" if mult > 1.0 else &"hit", at)
-	_flash = 1.0
+	_flash_end = Time.get_ticks_msec() + int(FLASH_MS)
 	hp_changed.emit(hp, MAX_HP)
 	var frac := float(hp) / MAX_HP
 	if hp <= 0:
@@ -492,12 +493,14 @@ func _attach_hurtboxes() -> void:
 		if spec[0] == &"Head":
 			_head = att
 
-func _process(dt: float) -> void:
-	if _flash > 0.0:
-		_flash = maxf(0.0, _flash - dt * 7.0)
-		for m in _mats:
-			m[0].emission = m[1].lerp(Color(1, 0.5, 0.25), _flash * 0.6)
-			m[0].emission_energy_multiplier = m[2] + _flash * 1.5
+func _process(_dt: float) -> void:
+	if _flash_end:
+		var f := clampf((_flash_end - Time.get_ticks_msec()) / FLASH_MS, 0.0, 1.0)
+		if f == 0.0:
+			_flash_end = 0
+		for m in _mats: # a faint ember pulse; a strong one flattens the dark scales into a toy
+			m[0].emission = m[1].lerp(Color(1, 0.6, 0.35), f * 0.18)
+			m[0].emission_energy_multiplier = m[2] + f * 0.4
 	if _head == null:
 		return
 	# fire and the eye glow follow the head; the breath points along the dragon's facing, angled down

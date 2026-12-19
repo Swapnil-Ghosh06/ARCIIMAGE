@@ -67,6 +67,8 @@ func sparks(pos: Vector3, color: Color, amount := 18, speed := 7.0) -> void:
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.albedo_color = color * 3.0
 	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = preload("res://fx/soft_dot.tres")
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mesh.material = mat
 	p.mesh = mesh
 	var fade := Gradient.new()

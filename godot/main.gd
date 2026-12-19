@@ -1,3 +1,4 @@
+class_name Main
 extends Node3D
 ## Game flow for the arena slice: title -> fight -> fallen / victory -> retry.
 ## Builds the arena, the knight, Varekhal, the camera, HUD and screens, and wires game feel.
@@ -19,6 +20,8 @@ var _attempt_open := false # one brain attempt per fight, closed exactly once
 var _sector_t := 0.0
 
 func _ready() -> void:
+	get_viewport().size_changed.connect(_fit_render)
+	_fit_render()
 	process_mode = Node.PROCESS_MODE_ALWAYS # main handles Esc while paused; the world below pauses
 	var arena: Node = load("res://world/arena.tscn").instantiate()
 	arena.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -171,3 +174,11 @@ func _notification(what: int) -> void:
 	# Esc in the browser releases the pointer before the key event arrives: treat losing focus as pause
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == &"fight":
 		_pause(true)
+
+func _fit_render() -> void:
+	var v := get_viewport()
+	v.scaling_3d_scale = render_scale(v.size.x * v.size.y)
+
+## 3D render scale for a canvas of `px` pixels: keeps Retina screens near 2.3 MP so the GPU keeps 60 fps.
+static func render_scale(px: float) -> float:
+	return clampf(sqrt(2.3e6 / px), 0.5, 1.0)

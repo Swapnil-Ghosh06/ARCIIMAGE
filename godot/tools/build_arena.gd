@@ -231,6 +231,7 @@ func _flame(p: Vector3) -> GPUParticles3D:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	m.albedo_color = Color(1, 0.55, 0.2, 0.85)
+	m.albedo_texture = preload("res://fx/soft_dot.tres") # soft sprite, not a hard square
 	q.material = m
 	f.draw_pass_1 = q
 	return f
@@ -308,6 +309,7 @@ func _embers() -> void:
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.albedo_color = Color(1, 0.5, 0.15, 0.9)
+	m.albedo_texture = preload("res://fx/soft_dot.tres")
 	q.material = m
 	e.draw_pass_1 = q
 	_own(e)
