@@ -1,0 +1,352 @@
+class_name Dragon
+extends CharacterBody3D
+## Varekhal. Stalks into sword range, telegraphs an attack on the ground, strikes, then stays low and
+## open for a moment (the recover window) before the next one. Milestone 1 has bite and fire breath;
+## choose_attack() is the seam the Rust brain plugs into in milestone 2.
+
+signal hp_changed(hp: int, max_hp: int)
+signal attack_named(name: String)
+signal damaged(amount: int, crit: bool, at: Vector3)
+signal died
+signal slam(strength: float) # camera shake hook
+
+enum Kind { BITE, FIRE }
+const NAMES := ["Bite", "Fire breath"]
+const MAX_HP := 3200
+const HEIGHT := 9.5
+const HOVER := 1.4
+const STALK_SPEED := 3.2
+const IDLE_WAIT := [1.5, 1.0, 0.8]
+const RECOVER := [1.5, 1.1, 0.8]
+const SPEED_MULT := [1.0, 0.88, 0.75]
+const BITE := { radius = 3.4, windup = 0.95, dmg = 30, knock = 5.0, follow = 0.9 }
+const FIRE := { range = 17.0, angle = 0.95, windup = 1.15, breath = 1.8, tick_dmg = 7, ticks_per_s = 6.0, after = 0.7 }
+
+var radius := 3.6
+var hp := MAX_HP
+var phase := 1
+var state: StringName = &"idle"
+var atk := {}
+var _t := 0.0
+var _stagger_at := 0.8
+var _tele: Telegraph
+var _ap: AnimationPlayer
+var _forced := -1
+var _next_kind := 0
+var _head: Node3D
+
+@onready var rig: Node3D = $Rig
+@onready var model: Node3D = $Rig/Model
+@onready var eye_light: OmniLight3D = $EyeLight
+@onready var fire: GPUParticles3D = $Fire
+
+func _ready() -> void:
+	_fit_model()
+	_recolor()
+	_ap = model.find_children("*", "AnimationPlayer", true, false)[0]
+	var fly := _clip(&"Dragon_Flying")
+	if fly:
+		_ap.get_animation(fly).loop_mode = Animation.LOOP_LINEAR
+		_ap.play(fly)
+	_attach_hurtboxes()
+
+func _clip(short: StringName) -> StringName:
+	for a in _ap.get_animation_list():
+		if a.ends_with(short):
+			return a
+	return &""
+
+func _anim(short: StringName, speed := 1.0, blend := 0.2) -> void:
+	var c := _clip(short)
+	if c:
+		_ap.play(c, blend, speed)
+
+# ------------------------------------------------------------------ damage
+func on_hit(dmg: int, from: Node3D) -> void:
+	if state == &"dead":
+		return
+	var mult := 1.5 if state == &"stagger" else (1.2 if state == &"recover" else 1.0)
+	var d := roundi(dmg * mult)
+	hp = maxi(0, hp - d)
+	if atk:
+		atk.taken = atk.get("taken", 0) + d
+	var at := global_position.lerp(from.global_position, 0.6) + Vector3(0, 2.2, 0) if from else global_position + Vector3(0, 3, 0)
+	damaged.emit(d, mult > 1.0, at)
+	hp_changed.emit(hp, MAX_HP)
+	var frac := float(hp) / MAX_HP
+	if hp <= 0:
+		_die()
+	elif frac < 0.66 and phase == 1:
+		_enrage(2)
+	elif frac < 0.33 and phase == 2:
+		_enrage(3)
+	elif frac < _stagger_at and state != &"stagger":
+		_stagger_at -= 0.2
+		_end_attack()
+		_enter(&"stagger")
+		_anim(&"Dragon_Hit", 0.8)
+
+func _enrage(p: int) -> void:
+	phase = p
+	_end_attack()
+	_enter(&"roar")
+	_anim(&"Dragon_Attack", 0.6)
+	slam.emit(0.9)
+
+func _die() -> void:
+	_end_attack()
+	_enter(&"dead")
+	_anim(&"Dragon_Death", 0.6)
+	slam.emit(1.0)
+	died.emit()
+
+# ------------------------------------------------------------------ attacks
+func force_attack(kind: int) -> void:
+	_forced = kind
+	_t = 99.0
+	if state != &"idle":
+		_end_attack()
+		_enter(&"idle")
+
+## Milestone 1: alternate bite and fire, random aim. Milestone 2 asks the Rust brain instead.
+func choose_attack() -> Dictionary:
+	var target := _nearest_hero()
+	if target == null:
+		return {}
+	var kind := _forced if _forced >= 0 else _next_kind
+	_forced = -1
+	_next_kind = 1 - kind
+	return { kind = kind, target = target, aim = randi() % 3, dealt = 0, taken = 0, hit = {} }
+
+func _begin_attack(a: Dictionary) -> void:
+	atk = a
+	attack_named.emit(NAMES[a.kind])
+	_tele = preload("res://fx/telegraph.tscn").instantiate()
+	get_parent().add_child(_tele)
+	if a.kind == Kind.BITE:
+		a.spot = a.target.global_position
+		_tele.setup(&"circle", BITE.radius)
+		_tele.global_position = Vector3(a.spot.x, 0.06, a.spot.z)
+	else:
+		_tele.setup(&"cone", FIRE.range, FIRE.angle)
+		_tele.global_position = Vector3(global_position.x, 0.06, global_position.z)
+		_tele.rotation.y = rotation.y
+	_enter(&"telegraph")
+
+func _end_attack() -> void:
+	if _tele:
+		_tele.queue_free()
+		_tele = null
+	fire.emitting = false
+	atk = {}
+
+## Hit every hero inside the telegraph; once per attack unless `multi`.
+func _strike(dmg: int, knock: float, multi := false) -> void:
+	for h in get_tree().get_nodes_in_group(&"hero"):
+		if not _tele.contains(h.global_position):
+			continue
+		if not multi and atk.hit.has(h):
+			continue
+		atk.hit[h] = true
+		var before: float = h.vitals.hp
+		if h.receive_hit(dmg, global_position, knock, false):
+			atk.dealt += before - h.vitals.hp
+
+# ------------------------------------------------------------------ loop
+func _physics_process(dt: float) -> void:
+	_t += dt
+	velocity = Vector3.ZERO
+	var fast: float = SPEED_MULT[phase - 1]
+	var hover := HOVER + sin(Time.get_ticks_msec() / 600.0) * 0.35
+	match state:
+		&"idle":
+			var target := _nearest_hero()
+			if target:
+				var to := target.global_position - global_position
+				to.y = 0.0
+				var d := to.length()
+				var sp := clampf((d - (radius + 2.0)) / 3.0, -0.4, 1.0) * STALK_SPEED
+				if d > 0.1:
+					velocity = to / d * sp + Vector3(-to.z, 0, to.x) / d * 0.5
+				_turn_toward(target.global_position, 2.5, dt)
+				var in_range := d - radius < 4.0
+				if _t > IDLE_WAIT[phase - 1] and (in_range or _t > 4.0 or _forced >= 0):
+					var a := choose_attack()
+					if a:
+						_begin_attack(a)
+			rig.position.y = lerpf(rig.position.y, hover, dt * 3.0)
+		&"telegraph":
+			_run_windup(dt, fast)
+		&"attack":
+			_run_attack(dt)
+		&"recover":
+			rig.position.y = lerpf(rig.position.y, 0.3, dt * 5.0)
+			if _t >= RECOVER[phase - 1] - 1e-4:
+				_back_to_idle()
+		&"stagger":
+			rig.position.y = lerpf(rig.position.y, 0.4, dt * 4.0)
+			if _t > 2.6:
+				_back_to_idle()
+		&"roar":
+			if _t > 2.2:
+				_back_to_idle()
+		&"dead":
+			rig.position.y = lerpf(rig.position.y, -0.6, dt * 1.5)
+	move_and_slide()
+	eye_light.light_energy = 3.0 + (4.0 if atk else 0.0)
+
+func _run_windup(dt: float, fast: float) -> void:
+	if atk.kind == Kind.BITE:
+		var k: float = _t / (BITE.windup * fast)
+		_tele.progress = k
+		_turn_toward(atk.spot, 5.0, dt)
+		if k >= 0.55:
+			if not atk.get("lunged", false):
+				atk.lunged = true
+				_anim(&"Dragon_Attack", 0.9)
+			var to: Vector3 = atk.spot - global_position
+			to.y = 0.0
+			if to.length() > 3.5:
+				velocity = to.normalized() * 18.0
+		rig.position.y = lerpf(rig.position.y, 0.6, dt * 6.0)
+		if k >= 1.0:
+			_strike(BITE.dmg, BITE.knock)
+			slam.emit(0.45)
+			_enter(&"attack")
+	else:
+		var aim_yaw: float = _yaw_to(atk.target.global_position) + [0.0, 0.32, -0.32][atk.aim]
+		_turn_to_yaw(aim_yaw, 3.0, dt)
+		var k: float = _t / (FIRE.windup * fast)
+		_tele.progress = k
+		_tele.global_position = Vector3(global_position.x, 0.06, global_position.z)
+		_tele.rotation.y = rotation.y
+		rig.position.y = lerpf(rig.position.y, HOVER + 1.2, dt * 3.0)
+		if k >= 1.0:
+			_anim(&"Dragon_Attack2", 0.95)
+			fire.emitting = true
+			_enter(&"attack")
+
+func _run_attack(dt: float) -> void:
+	if atk.kind == Kind.BITE:
+		if _t > BITE.follow:
+			_to_recover()
+		return
+	if _t <= FIRE.breath:
+		rotation.y += sin(_t * 2.2) * 0.35 * dt # the breath sweeps, so standing still is never safe
+		_tele.global_position = Vector3(global_position.x, 0.06, global_position.z)
+		_tele.rotation.y = rotation.y
+		_tele.progress = 1.0
+		var tick := int(_t * FIRE.ticks_per_s)
+		if tick != atk.get("tick", -1):
+			atk.tick = tick
+			_strike(FIRE.tick_dmg, 0.0, true)
+	else:
+		fire.emitting = false
+		if _tele:
+			_tele.queue_free()
+			_tele = null
+		if _t > FIRE.breath + FIRE.after:
+			_to_recover()
+
+func _to_recover() -> void:
+	_end_attack()
+	_enter(&"recover")
+
+func _back_to_idle() -> void:
+	_enter(&"idle")
+	_anim(&"Dragon_Flying", 1.0, 0.3)
+
+func _enter(s: StringName) -> void:
+	state = s
+	_t = 0.0
+
+# ------------------------------------------------------------------ helpers
+func _nearest_hero() -> Node3D:
+	var best: Node3D = null
+	var bd := INF
+	for h in get_tree().get_nodes_in_group(&"hero"):
+		if h.state == &"dead":
+			continue
+		var d := global_position.distance_to(h.global_position)
+		if d < bd:
+			bd = d
+			best = h
+	return best
+
+func _yaw_to(p: Vector3) -> float:
+	return atan2(p.x - global_position.x, p.z - global_position.z)
+
+func _turn_toward(p: Vector3, rate: float, dt: float) -> void:
+	_turn_to_yaw(_yaw_to(p), rate, dt)
+
+func _turn_to_yaw(y: float, rate: float, dt: float) -> void:
+	var d := angle_difference(rotation.y, y)
+	rotation.y += signf(d) * minf(absf(d), rate * dt)
+
+func _fit_model() -> void:
+	var box := AABB()
+	var first := true
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var b: AABB = (rig.global_transform.affine_inverse() * mi.global_transform) * (mi as MeshInstance3D).get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	if box.size.y > 0.0:
+		model.scale *= HEIGHT / box.size.y
+
+## Dark scales, ember belly and wings, burning eyes (same palette as the Three.js version).
+func _recolor() -> void:
+	var looks := {
+		"Main": [Color(0x1b1719ff), Color.BLACK, 0.55, 0.25], "Belly": [Color(0x3a2014ff), Color(0x2a0800ff), 0.75, 0.0],
+		"Claws": [Color(0xb8ae98ff), Color.BLACK, 0.6, 0.0], "Wings": [Color(0x3a0c0eff), Color(0x220300ff), 0.75, 0.0],
+		"Eyes": [Color(0xff5a10ff), Color(0xff4000ff), 0.5, 0.0],
+	}
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		for s in m.mesh.get_surface_count():
+			var src := m.mesh.surface_get_material(s)
+			var name := src.resource_name if src else "Main"
+			var l: Array = looks.get(name, looks["Main"])
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = l[0]
+			mat.roughness = l[2]
+			mat.metallic = l[3]
+			if l[1] != Color.BLACK:
+				mat.emission_enabled = true
+				mat.emission = l[1]
+				mat.emission_energy_multiplier = 6.0 if name == "Eyes" else 1.0
+			mat.rim_enabled = true
+			mat.rim = 0.4
+			mat.rim_tint = 0.8
+			m.set_surface_override_material(s, mat)
+
+## Hurtboxes that follow the animation: head and tail ride bone attachments; the body capsule is in the scene.
+func _attach_hurtboxes() -> void:
+	var sk: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
+	var undo := 1.0 / sk.global_transform.basis.get_scale().x # attachments inherit the model scale; radii stay in metres
+	for spec in [[&"Head", 1.6], [&"Tail2", 1.3], [&"Tail4", 1.0]]:
+		if sk.find_bone(spec[0]) < 0:
+			continue
+		var att := BoneAttachment3D.new()
+		att.bone_name = spec[0]
+		sk.add_child(att)
+		var area := Area3D.new()
+		area.collision_layer = 4
+		area.collision_mask = 0
+		area.monitoring = false
+		area.scale = Vector3.ONE * undo
+		var cs := CollisionShape3D.new()
+		var sphere := SphereShape3D.new()
+		sphere.radius = spec[1]
+		cs.shape = sphere
+		area.add_child(cs)
+		att.add_child(area)
+		if spec[0] == &"Head":
+			_head = att
+
+func _process(_dt: float) -> void:
+	if _head == null:
+		return
+	# fire and the eye glow follow the head; the breath points along the dragon's facing, angled down
+	fire.global_position = _head.global_position
+	fire.global_rotation = Vector3(0.35, rotation.y, 0.0)
+	eye_light.global_position = _head.global_position

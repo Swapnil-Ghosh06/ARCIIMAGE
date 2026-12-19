@@ -31,3 +31,9 @@ static func dummy(root: Node3D, pos: Vector3) -> Node3D:
 static func frames(tree: SceneTree, n: int) -> void:
 	for i in n:
 		await tree.physics_frame
+
+static func dragon(root: Node3D, pos: Vector3) -> Dragon:
+	var d: Dragon = load("res://actors/dragon.tscn").instantiate()
+	root.add_child(d)
+	d.global_position = pos
+	return d
