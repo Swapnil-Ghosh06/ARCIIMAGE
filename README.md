@@ -4,6 +4,8 @@
 
 **A dark-fantasy action adventure against a dragon that learns how your squad fights.**
 
+[![Varekhal breathing fire on the squad in the lava arena](docs/screenshot.jpg)](https://swapnil-ghosh06.github.io/ARCIIMAGE/)
+
 Lead a squad of four (you, a Barbarian, a Mage and a Rogue) down a haunted road, through graveyards and risen skeletons, to a lava lair. The dragon there, **Varekhal**, studies you. Between attempts and during the fight, a small model written in Rust and running in your browser as WebAssembly learns:
 
 - **who to kill first**: the healer who keeps everyone alive, the hardest hitter, or the weakest member
