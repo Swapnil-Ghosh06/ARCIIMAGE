@@ -18,8 +18,10 @@ import './style.css';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'arciimage.varekhal.v1';
-const PREFS_KEY = 'arciimage.prefs.v1';
-const prefs = Object.assign({ quality: 'high', sens: 1, invertY: false }, JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'));
+const PREFS_KEY = 'arciimage.prefs.v2';
+// v1 saved quality 'high' by default; keep only sensitivity and invert from it so everyone starts on auto quality
+const oldPrefs = JSON.parse(localStorage.getItem('arciimage.prefs.v1') || '{}');
+const prefs = Object.assign({ quality: 'auto', sens: oldPrefs.sens ?? 1, invertY: oldPrefs.invertY ?? false }, JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'));
 Object.assign(settings, { sens: prefs.sens, invertY: prefs.invertY });
 
 // ------------------------------------------------------------------ renderer
@@ -28,7 +30,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 600);
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -58,13 +60,22 @@ const gradePass = new ShaderPass({
 });
 composer.addPass(gradePass);
 
+// auto starts at medium and steps down if the measured frame rate is low
+let level = prefs.quality === 'auto' ? 'medium' : prefs.quality;
+const QUALITY = {
+  high: { ratio: Math.min(devicePixelRatio, 1.5), shadows: true, bloom: true },
+  medium: { ratio: 1, shadows: true, bloom: true },
+  low: { ratio: 0.75, shadows: false, bloom: false },
+};
 function applyQuality() {
-  const high = prefs.quality === 'high';
-  renderer.setPixelRatio(Math.min(devicePixelRatio, high ? 1.75 : 1));
-  renderer.shadowMap.enabled = high;
-  bloom.enabled = true;
-  bloom.strength = high ? 0.6 : 0.45;
+  const q = QUALITY[level];
+  const shadowsChanged = renderer.shadowMap.enabled !== q.shadows;
+  renderer.setPixelRatio(q.ratio);
+  renderer.shadowMap.enabled = q.shadows;
+  bloom.enabled = q.bloom;
+  bloom.strength = 0.55;
   resize();
+  if (!shadowsChanged) return;
   scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); });
 }
 function resize() {
@@ -82,6 +93,7 @@ const game = {
   scene, camera, audio: sfx, heroes: [], enemies: [], control: false, camYaw: 0, lockTarget: null,
   toast, shake: (k) => { shakeAmt = Math.max(shakeAmt, k); },
   hitstop: (t) => { hitstopT = Math.max(hitstopT, t); },
+  staminaEmpty: () => { const b = $('st-fill').parentElement; b.classList.remove('empty'); void b.offsetWidth; b.classList.add('empty'); },
 };
 let shakeAmt = 0, hitstopT = 0, hurtFx = 0;
 let state = 'loading'; // loading | title | play | paused | dead | victory
@@ -91,7 +103,7 @@ let brain, L, fx, dragon, player, companions, proj;
 let encounters, checkpoint, flybyDone, gateLine, story, stats;
 
 // ------------------------------------------------------------------ boot
-initInput(canvas);
+initInput(canvas, () => state === 'play' && game.control);
 resize();
 (async () => {
   const [assets] = await Promise.all([loadAll((p) => { $('load-fill').style.width = (p * 100).toFixed(0) + '%'; }), init()]);
@@ -132,7 +144,9 @@ function build(assets) {
 
 const ENCOUNTERS = [
   { at: 20, label: 'The risen dead block the road', spawn: [['Skeleton_Minion', -3, 29], ['Skeleton_Minion', -8, 32], ['Skeleton_Minion', -5, 35]], bark: ['Barbarian', 'The graves are moving. Good — I was bored.'] },
+  { at: 37, label: 'The graves empty around you', spawn: [['Skeleton_Minion', -9, 43], ['Skeleton_Minion', -3, 45], ['Skeleton_Warrior', -6, 47], ['Skeleton_Minion', -1, 42]], bark: ['Rogue', 'They were waiting in the graves. Back to back!'] },
   { at: 54, label: 'The crypt guard wakes', spawn: [['Skeleton_Warrior', -1, 62], ['Skeleton_Minion', 3, 60], ['Skeleton_Minion', -3, 65], ['Skeleton_Warrior', 4, 67]], bark: ['Rogue', 'Big ones. Keep their backs to me.'] },
+  { at: 70, label: 'Its watchers drop from the walls', spawn: [['Skeleton_Warrior', 5, 76], ['Skeleton_Minion', 1, 77], ['Skeleton_Minion', 7, 79]], bark: ['Barbarian', 'It flew over to look at us, and left these behind. Cowards.'] },
   { at: 82, label: 'Last of the dragon\'s thralls', spawn: [['Skeleton_Minion', 4, 89], ['Skeleton_Minion', -1, 91], ['Skeleton_Warrior', 2, 95], ['Skeleton_Minion', -3, 94]], bark: ['Mage', 'Its servants. We\'re close.'] },
 ];
 const CHECKPOINTS = [{ x: 4, z: 6, name: 'Roadside Shrine' }, { x: -8, z: 50, name: 'Crypt Shrine' }, { x: 5.5, z: 93, name: 'Gate Shrine' }];
@@ -331,7 +345,7 @@ $('btn-forget').onclick = () => {
 $('opt-quality').value = prefs.quality;
 $('opt-sens').value = prefs.sens;
 $('opt-invert').checked = prefs.invertY;
-$('opt-quality').onchange = (e) => { prefs.quality = e.target.value; savePrefs(); applyQuality(); };
+$('opt-quality').onchange = (e) => { prefs.quality = e.target.value; savePrefs(); level = prefs.quality === 'auto' ? 'medium' : prefs.quality; perf.n = 0; perf.sum = 0; applyQuality(); };
 $('opt-sens').oninput = (e) => { prefs.sens = settings.sens = +e.target.value; savePrefs(); };
 $('opt-invert').onchange = (e) => { prefs.invertY = settings.invertY = e.target.checked; savePrefs(); };
 function savePrefs() { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); }
@@ -368,30 +382,40 @@ function subtitle(who, text, dur = 4) { $('sub').innerHTML = `<b>${who}</b> ${te
 
 const partyEls = [1, 2, 3].map((i) => $('party').children[i - 1]);
 const lag = { player: 1, boss: 1 };
+const domCache = new Map();
+/** Write a DOM value only when it changed; per-frame layout work was a real cost. */
+function put(el, key, v) {
+  let c = domCache.get(el);
+  if (!c) domCache.set(el, (c = {}));
+  if (c[key] === v) return;
+  c[key] = v;
+  if (key === 'text') el.textContent = v; else if (key === 'html') el.innerHTML = v; else el.style[key] = v;
+}
+const pct = (k) => (Math.round(k * 1000) / 10) + '%';
 function updateHud(dt) {
   const p = player.a;
   const hpk = p.hp / p.maxHp;
   lag.player = hpk < lag.player ? Math.max(hpk, lag.player - dt * 0.35) : hpk;
-  $('hp-fill').style.width = hpk * 100 + '%';
-  $('hp-lag').style.width = lag.player * 100 + '%';
-  $('hp-num').textContent = `${Math.ceil(p.hp)} / ${p.maxHp}`;
-  $('st-fill').style.width = p.stamina + '%';
+  put($('hp-fill'), 'width', pct(hpk));
+  put($('hp-lag'), 'width', pct(lag.player));
+  put($('hp-num'), 'text', `${Math.ceil(p.hp)} / ${p.maxHp}`);
+  put($('st-fill'), 'width', pct(p.stamina / 100));
   $('st-fill').classList.toggle('low', p.stamina < COST.dodge);
-  $('flask-n').textContent = player.potions;
+  put($('flask-n'), 'text', String(player.potions));
   $('ab-potion').classList.toggle('empty', player.potions === 0);
   $('ab-dodge').classList.toggle('empty', p.stamina < COST.dodge * 0.5);
   companions.forEach((c, i) => {
     const el = partyEls[i], h = c.a;
-    el.querySelector('.fill').style.width = (h.hp / h.maxHp) * 100 + '%';
+    put(el.querySelector('.fill'), 'width', pct(h.hp / h.maxHp));
     el.classList.toggle('down', !h.alive);
-    el.querySelector('.state').textContent = !h.alive ? 'DOWN' : c.state === 'cast' && c.what === 'heal' ? 'HEALING' : '';
+    put(el.querySelector('.state'), 'text', !h.alive ? 'DOWN' : c.state === 'cast' && c.what === 'heal' ? 'HEALING' : '');
   });
   if (phase === 'boss' || phase === 'intro') {
     const k = dragon.hp / dragon.maxHp;
     lag.boss = k < lag.boss ? Math.max(k, lag.boss - dt * 0.25) : k;
-    $('boss-fill').style.width = k * 100 + '%';
-    $('boss-lag').style.width = lag.boss * 100 + '%';
-    $('boss-atk').textContent = dragon.attackName ? dragon.attackName.toUpperCase() : dragon.state === 'stagger' ? 'STAGGERED' : '';
+    put($('boss-fill'), 'width', pct(k));
+    put($('boss-lag'), 'width', pct(lag.boss));
+    put($('boss-atk'), 'text', dragon.attackName ? dragon.attackName.toUpperCase() : dragon.state === 'stagger' ? 'STAGGERED' : dragon.state === 'recover' ? 'OPENING — STRIKE' : '');
   } else $('boss').classList.add('hidden');
   // objective tracker
   let obj = 'Follow the road to the Ashen Gate', sub = '';
@@ -399,13 +423,13 @@ function updateHud(dt) {
   if (phase === 'boss' || phase === 'intro') { obj = 'Slay Varekhal'; sub = `Phase ${dragon.phase} of 3`; }
   else if (active) { obj = active.label; sub = `${active.units.filter((u) => !u.a.alive).length} / ${active.units.length} destroyed`; }
   else if (player.pos.z > 98) obj = 'Enter the lair';
-  $('obj-main').textContent = obj; $('obj-sub').textContent = sub;
+  put($('obj-main'), 'text', obj); put($('obj-sub'), 'text', sub);
   // contextual prompt
   const downed = game.downedNear(player.pos);
   const prompt = $('prompt');
   if (downed && state === 'play') {
     prompt.classList.remove('hidden');
-    prompt.innerHTML = `<kbd>${usingPad() ? 'A' : 'E'}</kbd> Hold to revive ${downed.name}<div class="ring" style="--k:${player.revive}"></div>`;
+    put(prompt, 'html', `<kbd>${usingPad() ? 'A' : 'E'}</kbd> Hold to revive ${downed.name}<div class="ring" style="--k:${player.revive.toFixed(2)}"></div>`);
   } else prompt.classList.add('hidden');
   // lock-on marker
   const lm = $('lock');
@@ -503,13 +527,15 @@ function updateCamera(dt, rawDt) {
     const big = t === dragon;
     camPitch = THREE.MathUtils.lerp(camPitch, big ? 0.2 : 0.34, 1 - Math.pow(0.1, rawDt));
   }
-  const dist = THREE.MathUtils.lerp(camDist, phase === 'boss' ? 9.5 : 6.4, 1 - Math.pow(0.3, rawDt));
+  // pull back when the dragon is close so its head stays in frame
+  const near = t === dragon ? Math.max(0, 1 - (Math.hypot(player.pos.x - dragon.pos.x, player.pos.z - dragon.pos.z) - dragon.radius) / 8) : 0;
+  const dist = THREE.MathUtils.lerp(camDist, phase === 'boss' ? 9.5 + near * 3 : 6.4, 1 - Math.pow(0.3, rawDt));
   camDist = dist;
   const cp = Math.cos(camPitch);
   const want = head.clone().add(new THREE.Vector3(-Math.sin(game.camYaw) * cp * dist, Math.sin(camPitch) * dist + 0.4, -Math.cos(game.camYaw) * cp * dist));
   want.y = Math.max(0.5, want.y);
   camPos.lerp(want, 1 - Math.pow(0.0005, rawDt));
-  const look = t ? head.clone().lerp(t.pos.clone().setY(t === dragon ? t.pos.y + 3 : 1.2), t === dragon ? 0.35 : 0.25) : head.clone().add(new THREE.Vector3(Math.sin(game.camYaw) * 2, 0.2, Math.cos(game.camYaw) * 2));
+  const look = t ? head.clone().lerp(t.pos.clone().setY(t === dragon ? t.pos.y + 3 + near * 2.5 : 1.2), t === dragon ? 0.35 : 0.25) : head.clone().add(new THREE.Vector3(Math.sin(game.camYaw) * 2, 0.2, Math.cos(game.camYaw) * 2));
   camLook.lerp(look, 1 - Math.pow(0.0005, rawDt));
   camera.position.copy(camPos);
   if (shakeAmt > 0.001) camera.position.add(new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)).multiplyScalar(shakeAmt * 0.5));
@@ -519,10 +545,42 @@ function updateCamera(dt, rawDt) {
 
 // ------------------------------------------------------------------ main loop
 let last = performance.now(), titleT = 0;
+const perf = { n: 0, sum: 0 };
+/** Auto quality: average 90 frames of play; below ~45 fps step down one level. */
+function watchPerf(ms) {
+  if (prefs.quality !== 'auto' || state !== 'play' || level === 'low') return;
+  perf.sum += ms; perf.n++;
+  if (perf.n < 90) return;
+  const avg = perf.sum / perf.n;
+  perf.n = 0; perf.sum = 0;
+  if (avg > 22) { level = level === 'high' ? 'medium' : 'low'; applyQuality(); }
+}
+const STEP = 1 / 45; // the simulation never takes a step longer than this, so low fps is not slow motion
+function simulate(dt) {
+  if (state === 'play') worldLogic(dt);
+  player.update(dt);
+  companions.forEach((c) => c.update(dt));
+  for (const e of game.enemies) e.update(dt);
+  dragon.update(dt);
+  proj.update(dt);
+  pushOutOfDragon();
+}
+/** Heroes cannot walk through the dragon's body while it is on the ground. */
+function pushOutOfDragon() {
+  if (phase !== 'boss' || !dragon.alive || dragon.pos.y > 4.5) return;
+  for (const h of game.heroes) {
+    const dx = h.pos.x - dragon.pos.x, dz = h.pos.z - dragon.pos.z, d = Math.hypot(dx, dz), min = dragon.radius + h.radius;
+    if (d >= min) continue;
+    const k = d > 1e-3 ? (min - d) / d : 0;
+    L.move(h.pos, d > 1e-3 ? dx * k : min, d > 1e-3 ? dz * k : 0, h.radius);
+  }
+}
 function frame(now) {
   requestAnimationFrame(frame);
-  const rawDt = Math.min(0.05, (now - last) / 1000);
+  const ms = now - last;
+  const rawDt = Math.min(0.1, Math.max(0, ms / 1000));
   last = now;
+  watchPerf(ms);
   pollPad(rawDt);
   if (consume('pause')) { if (state === 'play') pause(true); else if (state === 'paused') pause(false); }
   if (state === 'title' && consume('confirm')) begin();
@@ -531,12 +589,8 @@ function frame(now) {
   if (hitstopT > 0) { hitstopT -= rawDt; dt = rawDt * 0.06; }
   const running = state === 'play' || state === 'dead' || state === 'victory';
   if (running) {
-    if (state === 'play') worldLogic(dt);
-    player.update(dt);
-    companions.forEach((c) => c.update(dt));
-    for (const e of game.enemies) e.update(dt);
-    dragon.update(dt);
-    proj.update(dt);
+    const n = Math.ceil(dt / STEP - 1e-6) || 1;
+    for (let i = 0; i < n; i++) simulate(dt / n);
   }
   game.heroes.forEach((h) => h.update(running ? dt : rawDt));
   fx.update(running ? dt : rawDt);
@@ -558,4 +612,4 @@ function frame(now) {
 }
 
 // exposed for automated tests
-window.__game = { game, get state() { return state; }, get phase() { return phase; }, get dragon() { return dragon; }, startBoss, begin };
+window.__game = { game, renderer, get state() { return state; }, get phase() { return phase; }, get dragon() { return dragon; }, get quality() { return level; }, startBoss, begin };

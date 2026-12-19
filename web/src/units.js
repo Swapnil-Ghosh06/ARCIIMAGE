@@ -23,9 +23,9 @@ function integrate(actor, game, dt) {
 }
 
 const LIGHT = [
-  { clip: '1H_Melee_Attack_Slice_Diagonal', dmg: 22, hitAt: 0.36, speed: 1.35, range: 2.3, arc: 2.2, stam: 12 },
-  { clip: '1H_Melee_Attack_Slice_Horizontal', dmg: 24, hitAt: 0.36, speed: 1.35, range: 2.3, arc: 2.6, stam: 12 },
-  { clip: 'Dualwield_Melee_Attack_Chop', dmg: 36, hitAt: 0.44, speed: 1.2, range: 2.5, arc: 1.8, stam: 16, heavy: true },
+  { clip: '1H_Melee_Attack_Slice_Diagonal', dmg: 22, hitAt: 0.36, speed: 1.35, range: 2.3, arc: 2.2, stam: 9 },
+  { clip: '1H_Melee_Attack_Slice_Horizontal', dmg: 24, hitAt: 0.36, speed: 1.35, range: 2.3, arc: 2.6, stam: 9 },
+  { clip: 'Dualwield_Melee_Attack_Chop', dmg: 36, hitAt: 0.44, speed: 1.2, range: 2.5, arc: 1.8, stam: 12, heavy: true },
 ];
 const HEAVY = { clip: '2H_Melee_Attack_Spin', dmg: 46, hitAt: 0.42, speed: 1.05, range: 3.0, arc: TAU, stam: 30, heavy: true };
 export const COST = { dodge: 22, sprint: 14 };
@@ -43,9 +43,10 @@ export class Player {
 
   canAct() { return this.state === 'free' || this.state === 'block'; }
 
+  /** Any action can start while stamina is above zero (it may dip to 0), so presses never feel dead. */
   spend(n) {
-    if (this.a.stamina < n * 0.5) { this.game.toast('Out of stamina', 'warn', 0.8); return false; }
-    this.a.stamina = Math.max(0, this.a.stamina - n); this.stamDelay = 0.7; return true;
+    if (this.a.stamina <= 1) { this.game.toast('Out of stamina', 'warn', 0.8); this.game.staminaEmpty?.(); return false; }
+    this.a.stamina = Math.max(0, this.a.stamina - n); this.stamDelay = 0.45; return true;
   }
 
   /** Forward direction of input in world space, using the camera yaw. */
@@ -55,6 +56,7 @@ export class Player {
   }
 
   startAttack(atk) {
+    this.queued = false;
     if (!this.spend(atk.stam)) return;
     const lock = this.game.lockTarget;
     if (lock) this.a.yaw = yawTo(this.pos, lock.pos);
@@ -71,7 +73,7 @@ export class Player {
     this.timer -= dt;
     this.comboWindow -= dt;
     this.stamDelay -= dt;
-    if (this.stamDelay <= 0 && this.state !== 'block') a.stamina = Math.min(100, a.stamina + 34 * dt);
+    if (this.stamDelay <= 0 && this.state !== 'block') a.stamina = Math.min(100, a.stamina + 45 * dt);
     if (this.state === 'block') a.stamina = Math.min(100, a.stamina + 8 * dt);
     const w = this.wish();
     const lock = g.lockTarget;
@@ -79,7 +81,10 @@ export class Player {
 
     // queued presses are only consumed when the player can act on them
     if (controllable) {
-      if (this.state === 'attack' && this.atk.done && consume('light') && this.combo < LIGHT.length) {
+      // a click anywhere in the swing queues the next combo hit, so fast clicking always chains
+      if (this.state === 'attack' && !this.atk.heavy && consume('light')) this.queued = true;
+      if (this.state === 'attack' && this.atk.done && this.queued && this.combo < LIGHT.length) {
+        this.queued = false;
         this.startAttack(LIGHT[this.combo++]);
       }
       if (this.canAct() || (this.state === 'attack' && this.atk.done && this.timer < 0.25)) {
@@ -358,6 +363,19 @@ const SK = {
   Skeleton_Warrior: { hp: 150, dmg: 18, speed: 3.1, height: 2.0, poise: true, rim: 0x7a2010 },
 };
 
+let eyeTex = null;
+/** One shared glow texture; each skeleton gets its own material so its eyes can brighten when it swings. */
+function EYE_MAT() {
+  if (!eyeTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,220,160,1)'); gr.addColorStop(0.3, 'rgba(255,80,20,0.9)'); gr.addColorStop(1, 'rgba(255,40,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+    eyeTex = new THREE.CanvasTexture(c);
+  }
+  return new THREE.SpriteMaterial({ map: eyeTex, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+}
+
 export class Skeleton {
   constructor(assets, game, type, x, z) {
     const s = SK[type];
@@ -368,9 +386,13 @@ export class Skeleton {
     const hand = this.a.model.getObjectByName('handslot.r');
     if (hand) hand.add(assets['weapon:blade'].scene.clone(true));
     game.scene.add(this.a.root);
-    // eyes: two tiny ember points so they read in the dark
-    const eyes = new THREE.PointLight(0xff3a10, 0, 3, 2);
-    eyes.position.set(0, s.height * 0.86, 0.15);
+    // eyes: glowing sprites, not lights (a real light per skeleton made every pixel slower)
+    const eyes = new THREE.Group(), eyeMat = EYE_MAT();
+    for (const x of [-0.07, 0.07]) {
+      const e = new THREE.Sprite(eyeMat);
+      e.scale.setScalar(0.16); e.position.set(x, s.height * 0.86, 0.14);
+      eyes.add(e);
+    }
     this.a.root.add(eyes);
     this.eyes = eyes;
     this.radius = 0.5;
@@ -421,7 +443,8 @@ export class Skeleton {
     const a = this.a, g = this.game;
     a.update(dt);
     this.timer -= dt;
-    this.eyes.intensity = this.state === 'dormant' || this.state === 'dead' ? 0 : this.state === 'attack' ? 6 : 2;
+    this.eyes.visible = this.state !== 'dormant' && this.state !== 'dead';
+    this.eyes.children[0].material.opacity = this.state === 'attack' ? 1 : 0.75;
     a.rim.value.setHex(this.state === 'attack' && !this.hitDone ? 0xff4010 : this.s.rim);
     switch (this.state) {
       case 'dormant': return;

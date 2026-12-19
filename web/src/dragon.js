@@ -55,7 +55,7 @@ export class Dragon {
   }
 
   reset() {
-    this.hp = this.maxHp = 1100;
+    this.hp = this.maxHp = 3200; // tuned for melee that lands: about 3 minutes for a squad that fights well
     this.state = 'hidden';
     this.t = 0;
     this.yaw = Math.PI;
@@ -101,7 +101,7 @@ export class Dragon {
 
   hurt(amount, ally, from) {
     if (!this.alive || this.state === 'hidden' || this.state === 'intro') return false;
-    const mult = this.state === 'stagger' ? 1.5 : 1;
+    const mult = this.state === 'stagger' ? 1.5 : this.state === 'recover' ? 1.2 : 1;
     const dmg = Math.round(amount * mult);
     this.hp = Math.max(0, this.hp - dmg);
     this.flash = Math.max(this.flash, 0.6);
@@ -227,12 +227,12 @@ export class Dragon {
         return;
       case 'idle': {
         const target = this.game.nearestHero(p) || this.game.player;
-        const want = this.phase >= 2 ? 0.9 : 1.6;
-        // keep a menacing distance and circle slowly
+        const want = this.phase >= 2 ? 1.0 : 1.5;
+        // stalk into sword range (body edge about 2 m from the hero) so melee can actually land
         const dx = target.pos.x - p.x, dz = target.pos.z - p.z, d = Math.hypot(dx, dz);
-        const desired = 9;
-        const sp = Math.max(-1, Math.min(1, (d - desired) / 4)) * 5 * dt;
-        if (d > 0.1) { p.x += (dx / d) * sp - (dz / d) * dt * 1.2; p.z += (dz / d) * sp + (dx / d) * dt * 1.2; }
+        const desired = this.radius + 2;
+        const sp = Math.max(-0.4, Math.min(1, (d - desired) / 3)) * 3.2 * dt;
+        if (d > 0.1) { p.x += (dx / d) * sp - (dz / d) * dt * 0.5; p.z += (dz / d) * sp + (dx / d) * dt * 0.5; }
         this.clampArena();
         this.turnToward(target.pos, 2.5, dt);
         p.y = THREE.MathUtils.lerp(p.y, HOVER + bob, dt * 3);
@@ -244,6 +244,10 @@ export class Dragon {
       }
       case 'attack':
         this.runAttack(dt, head, bob);
+        break;
+      case 'recover': // the punish window: low, slow and open after every attack
+        p.y = THREE.MathUtils.lerp(p.y, 0.3, dt * 5);
+        if (this.t > this.recoverFor) { this.state = 'idle'; this.t = 0; this.crossfade(this.fly); }
         break;
     }
     this.root.rotation.y = this.yaw;
@@ -263,7 +267,11 @@ export class Dragon {
   runAttack(dt, head, bob) {
     const a = this.atk, p = this.pos, tgt = a.target, fast = this.phase === 3 ? 0.75 : this.phase === 2 ? 0.88 : 1;
     const wind = (s) => s * fast;
-    const done = () => { this.finishAttack(); this.state = 'idle'; this.t = 0; this.crossfade(this.fly); };
+    const done = () => {
+      this.finishAttack();
+      this.state = 'recover'; this.t = 0;
+      this.recoverFor = this.phase === 3 ? 0.8 : this.phase === 2 ? 1.1 : 1.5;
+    };
     switch (a.kind) {
       case ATK.BITE: {
         if (this.atkStage === 0) {

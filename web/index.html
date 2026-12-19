@@ -32,8 +32,8 @@
       <div id="boss-atk"></div>
     </div>
     <div id="abilities">
-      <div class="ab"><kbd>LMB</kbd><span>Combo</span></div>
-      <div class="ab"><kbd>RMB</kbd><span>Whirlwind</span></div>
+      <div class="ab"><kbd>J</kbd><span>Combo</span></div>
+      <div class="ab"><kbd>K</kbd><span>Whirlwind</span></div>
       <div class="ab" id="ab-dodge"><kbd>Space</kbd><span>Roll</span></div>
       <div class="ab"><kbd>Q</kbd><span>Guard</span></div>
       <div class="ab" id="ab-potion"><kbd>F</kbd><span>Flask <b id="flask-n">3</b></span></div>
@@ -73,10 +73,10 @@
       <h2>Controls</h2>
       <table>
         <tr><td>Move</td><td><kbd>W A S D</kbd></td><td>Left stick</td></tr>
-        <tr><td>Camera</td><td>Mouse</td><td>Right stick</td></tr>
+        <tr><td>Camera</td><td>Mouse · two-finger swipe · <kbd>← → ↑ ↓</kbd></td><td>Right stick</td></tr>
         <tr><td>Sprint</td><td><kbd>Shift</kbd></td><td>L3</td></tr>
-        <tr><td>Light combo (3 hits)</td><td><kbd>LMB</kbd></td><td>X / RB</td></tr>
-        <tr><td>Whirlwind (heavy)</td><td><kbd>RMB</kbd></td><td>Y / RT</td></tr>
+        <tr><td>Light combo (3 hits)</td><td>Click · <kbd>J</kbd></td><td>X / RB</td></tr>
+        <tr><td>Whirlwind (heavy)</td><td>Right-click · <kbd>K</kbd></td><td>Y / RT</td></tr>
         <tr><td>Roll (invulnerable)</td><td><kbd>Space</kbd></td><td>B</td></tr>
         <tr><td>Guard</td><td><kbd>Q</kbd> hold</td><td>LB / LT</td></tr>
         <tr><td>Drink flask</td><td><kbd>F</kbd></td><td>D-pad</td></tr>
@@ -84,7 +84,7 @@
         <tr><td>Revive ally</td><td><kbd>E</kbd> hold</td><td>A hold</td></tr>
         <tr><td>Pause</td><td><kbd>Esc</kbd></td><td>Start</td></tr>
       </table>
-      <p class="hint">Watch the ground. Every dragon attack is marked before it lands. Roll through, not away. Shrines refill your flasks.</p>
+      <p class="hint">Watch the ground. Every dragon attack is marked before it lands. Roll through, not away. After each attack it stays low for a moment: that is your opening. Shrines refill your flasks.</p>
       <button id="btn-controls-back">Back</button>
     </div>
   </section>
@@ -92,7 +92,7 @@
   <section id="pause" class="screen hidden">
     <div class="panel">
       <h2>Paused</h2>
-      <label>Graphics <select id="opt-quality"><option value="high">High</option><option value="low">Performance</option></select></label>
+      <label>Graphics <select id="opt-quality"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Performance</option></select></label>
       <label>Camera sensitivity <input id="opt-sens" type="range" min="0.3" max="2.5" step="0.05" /></label>
       <label>Invert camera Y <input id="opt-invert" type="checkbox" /></label>
       <div class="buttons col">

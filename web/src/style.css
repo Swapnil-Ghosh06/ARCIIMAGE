@@ -124,3 +124,5 @@ button.ghost { background: none; border-color: transparent; color: var(--muted);
 .journal ul { margin: 0; padding-left: 18px; color: #ddd3c4; }
 .journal li { margin: 3px 0; }
 @media (max-width: 760px) { #party { display: none; } #abilities .ab span { display: none; } }
+.bar.st.empty { animation: stflash .35s 2; }
+@keyframes stflash { 50% { box-shadow: 0 0 0 2px #ff5a2a, 0 0 14px #ff5a2a; } }
