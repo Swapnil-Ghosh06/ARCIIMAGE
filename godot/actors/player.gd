@@ -24,6 +24,7 @@ const LOOPS := [&"Idle", &"Walking_A", &"Running_A", &"Running_B", &"Walking_Bac
 
 @export var use_device_input := true
 var vitals := Vitals.new(160.0)
+var ally_index := 0 # brain order: 0 you, 1 Barbarian, 2 Mage, 3 Rogue
 var state: StringName = &"free"
 var lock_target: Node3D
 var cam_yaw := 0.0

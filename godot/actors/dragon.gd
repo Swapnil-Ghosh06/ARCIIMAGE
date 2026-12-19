@@ -1,8 +1,8 @@
 class_name Dragon
 extends CharacterBody3D
 ## Varekhal. Stalks into sword range, telegraphs an attack on the ground, strikes, then stays low and
-## open for a moment (the recover window) before the next one. Milestone 1 has bite and fire breath;
-## choose_attack() is the seam the Rust brain plugs into in milestone 2.
+## open for a moment (the recover window) before the next one. Every choice comes from the brain (Mind):
+## which attack, at whom, aimed where. It reports each hit, the damage it takes and a reward per attack.
 
 signal hp_changed(hp: int, max_hp: int)
 signal attack_named(name: String)
@@ -10,8 +10,8 @@ signal damaged(amount: int, crit: bool, at: Vector3)
 signal died
 signal slam(strength: float) # camera shake hook
 
-enum Kind { BITE, FIRE }
-const NAMES := ["Bite", "Fire breath"]
+enum Kind { BITE, FIRE, DIVE, TAIL, GUST }
+const NAMES := ["Bite", "Fire breath", "Dive", "Tail sweep", "Wing gust"]
 const MAX_HP := 3200
 const HEIGHT := 9.5
 const HOVER := 1.4
@@ -21,6 +21,11 @@ const RECOVER := [1.5, 1.1, 0.8]
 const SPEED_MULT := [1.0, 0.88, 0.75]
 const BITE := { radius = 3.4, windup = 0.95, dmg = 30, knock = 5.0, follow = 0.9 }
 const FIRE := { range = 17.0, angle = 0.95, windup = 1.15, breath = 1.8, tick_dmg = 7, ticks_per_s = 6.0, after = 0.7 }
+const DIVE := { rise = 1.0, height = 17.0, radius = 6.0, track = 1.8, lock = 1.3, slam_at = 0.3, dmg = 38, knock = 8.0, end = 1.6 }
+const TAIL := { radius = 8.5, inner = 1.5, windup = 0.85, spin = 0.6, hit_at = 0.25, dmg = 26, knock = 7.0, after = 0.9 }
+const GUST := { radius = 9.0, windup = 0.8, rise = 2.5, dmg = 12, knock = 12.0, after = 1.0 }
+const ARENA_LIMIT := 21.0 # the dive stays this close to the arena centre
+const AIRBORNE_Y := 4.5
 
 var radius := 3.6
 var hp := MAX_HP
@@ -32,8 +37,9 @@ var _stagger_at := 0.8
 var _tele: Telegraph
 var _ap: AnimationPlayer
 var _forced := -1
-var _next_kind := 0
 var _head: Node3D
+var _hurt_shapes: Array[CollisionShape3D] = []
+var _airborne := false
 
 @onready var rig: Node3D = $Rig
 @onready var model: Node3D = $Rig/Model
@@ -49,6 +55,8 @@ func _ready() -> void:
 		_ap.get_animation(fly).loop_mode = Animation.LOOP_LINEAR
 		_ap.play(fly)
 	_attach_hurtboxes()
+	for cs in $Hurtbox.find_children("*", "CollisionShape3D", true, false):
+		_hurt_shapes.append(cs)
 
 func _clip(short: StringName) -> StringName:
 	for a in _ap.get_animation_list():
@@ -63,13 +71,15 @@ func _anim(short: StringName, speed := 1.0, blend := 0.2) -> void:
 
 # ------------------------------------------------------------------ damage
 func on_hit(dmg: int, from: Node3D) -> void:
-	if state == &"dead":
+	if state == &"dead" or is_airborne():
 		return
 	var mult := 1.5 if state == &"stagger" else (1.2 if state == &"recover" else 1.0)
 	var d := roundi(dmg * mult)
 	hp = maxi(0, hp - d)
 	if atk:
 		atk.taken = atk.get("taken", 0) + d
+	var ally = from.get(&"ally_index") if from else null
+	Mind.observe_damage(ally if ally != null else 0, d)
 	var at := global_position.lerp(from.global_position, 0.6) + Vector3(0, 2.2, 0) if from else global_position + Vector3(0, 3, 0)
 	damaged.emit(d, mult > 1.0, at)
 	hp_changed.emit(hp, MAX_HP)
@@ -108,32 +118,66 @@ func force_attack(kind: int) -> void:
 		_end_attack()
 		_enter(&"idle")
 
-## Milestone 1: alternate bite and fire, random aim. Milestone 2 asks the Rust brain instead.
+## Ask the brain: attack kind, target ally and aim. A forced attack (tests, scripted moments) skips it.
 func choose_attack() -> Dictionary:
-	var target := _nearest_hero()
+	var heroes := get_tree().get_nodes_in_group(&"hero")
+	var kind := _forced
+	var target: Node3D = null
+	var aim := 0
+	if kind >= 0:
+		_forced = -1
+	else:
+		var r := Mind.decide(BrainViews.views(self, heroes))
+		if r < 0:
+			return {}
+		kind = (r & 15) % Kind.size()
+		aim = ((r >> 8) & 15) % 3
+		var want := (r >> 4) & 15
+		for h in heroes:
+			if h.ally_index == want and h.state != &"dead":
+				target = h
+	if target == null:
+		target = _nearest_hero()
 	if target == null:
 		return {}
-	var kind := _forced if _forced >= 0 else _next_kind
-	_forced = -1
-	_next_kind = 1 - kind
-	return { kind = kind, target = target, aim = randi() % 3, dealt = 0, taken = 0, hit = {} }
+	return { kind = kind, target = target, aim = aim, dealt = 0, taken = 0, kills = 0, hit = {} }
+
+static func attack_reward(dealt: float, kills: int, taken: float) -> float:
+	return clampf(dealt / 40.0 + kills * 0.6 - taken / 80.0, -1.0, 1.0)
+
+func is_airborne() -> bool:
+	return rig.position.y > AIRBORNE_Y
 
 func _begin_attack(a: Dictionary) -> void:
 	atk = a
 	attack_named.emit(NAMES[a.kind])
 	_tele = preload("res://fx/telegraph.tscn").instantiate()
 	get_parent().add_child(_tele)
-	if a.kind == Kind.BITE:
-		a.spot = a.target.global_position
-		_tele.setup(&"circle", BITE.radius)
-		_tele.global_position = Vector3(a.spot.x, 0.06, a.spot.z)
-	else:
-		_tele.setup(&"cone", FIRE.range, FIRE.angle)
-		_tele.global_position = Vector3(global_position.x, 0.06, global_position.z)
-		_tele.rotation.y = rotation.y
+	match a.kind:
+		Kind.BITE:
+			a.spot = a.target.global_position
+			_tele.setup(&"circle", BITE.radius)
+			_tele.global_position = Vector3(a.spot.x, 0.06, a.spot.z)
+		Kind.FIRE:
+			_tele.setup(&"cone", FIRE.range, FIRE.angle)
+			_tele.global_position = Vector3(global_position.x, 0.06, global_position.z)
+			_tele.rotation.y = rotation.y
+		Kind.DIVE:
+			_tele.setup(&"circle", DIVE.radius)
+			_tele.global_position = _clamp_arena(Vector3(a.target.global_position.x, 0.06, a.target.global_position.z))
+			_tele.visible = false
+			slam.emit(0.2)
+		Kind.TAIL:
+			_tele.setup(&"ring", TAIL.radius, 0.0, TAIL.inner)
+			_tele.global_position = Vector3(global_position.x, 0.06, global_position.z)
+		Kind.GUST:
+			_tele.setup(&"circle", GUST.radius)
+			_tele.global_position = Vector3(global_position.x, 0.06, global_position.z)
 	_enter(&"telegraph")
 
 func _end_attack() -> void:
+	if atk:
+		Mind.reward(attack_reward(atk.dealt, atk.kills, atk.taken))
 	if _tele:
 		_tele.queue_free()
 		_tele = null
@@ -141,7 +185,7 @@ func _end_attack() -> void:
 	atk = {}
 
 ## Hit every hero inside the telegraph; once per attack unless `multi`.
-func _strike(dmg: int, knock: float, multi := false) -> void:
+func _strike(dmg: int, knock: float, multi := false, unblockable := false) -> void:
 	for h in get_tree().get_nodes_in_group(&"hero"):
 		if not _tele.contains(h.global_position):
 			continue
@@ -149,8 +193,11 @@ func _strike(dmg: int, knock: float, multi := false) -> void:
 			continue
 		atk.hit[h] = true
 		var before: float = h.vitals.hp
-		if h.receive_hit(dmg, global_position, knock, false):
+		if h.receive_hit(dmg, global_position, knock, unblockable):
 			atk.dealt += before - h.vitals.hp
+			if before > 0.0 and h.vitals.hp <= 0.0:
+				atk.kills += 1
+			Mind.note_hit(atk.kind)
 
 # ------------------------------------------------------------------ loop
 func _physics_process(dt: float) -> void:
@@ -193,9 +240,34 @@ func _physics_process(dt: float) -> void:
 		&"dead":
 			rig.position.y = lerpf(rig.position.y, -0.6, dt * 1.5)
 	move_and_slide()
+	if is_airborne() != _airborne: # nothing can reach it up there: disable every hurtbox
+		_airborne = is_airborne()
+		for cs in _hurt_shapes:
+			cs.set_deferred(&"disabled", _airborne)
 	eye_light.light_energy = 3.0 + (4.0 if atk else 0.0)
 
 func _run_windup(dt: float, fast: float) -> void:
+	match atk.kind:
+		Kind.DIVE:
+			_dive_windup(dt, fast)
+			return
+		Kind.TAIL:
+			_tele.progress = _t / (TAIL.windup * fast)
+			rig.position.y = lerpf(rig.position.y, 0.5, dt * 5.0)
+			if _tele.progress >= 1.0:
+				_anim(&"Dragon_Attack2", 1.4)
+				_enter(&"attack")
+			return
+		Kind.GUST:
+			_tele.progress = _t / (GUST.windup * fast)
+			rig.position.y = lerpf(rig.position.y, HOVER + GUST.rise, dt * 3.0)
+			if _tele.progress >= 1.0:
+				_anim(&"Dragon_Attack2", 1.1)
+				_strike(GUST.dmg, GUST.knock)
+				slam.emit(0.5)
+				_free_tele()
+				_enter(&"attack")
+			return
 	if atk.kind == Kind.BITE:
 		var k: float = _t / (BITE.windup * fast)
 		_tele.progress = k
@@ -227,6 +299,35 @@ func _run_windup(dt: float, fast: float) -> void:
 			_enter(&"attack")
 
 func _run_attack(dt: float) -> void:
+	match atk.kind:
+		Kind.DIVE:
+			var spot: Vector3 = atk.spot
+			rig.position.y = lerpf(rig.position.y, 0.2, minf(1.0, dt * 14.0))
+			velocity = Vector3(spot.x - global_position.x, 0.0, spot.z - global_position.z) * 10.0
+			if _t > DIVE.slam_at and not atk.get("slammed", false):
+				atk.slammed = true
+				_strike(DIVE.dmg, DIVE.knock, false, true)
+				slam.emit(1.0)
+				_free_tele()
+			if _t > DIVE.end:
+				_to_recover()
+			return
+		Kind.TAIL:
+			if _t <= TAIL.spin:
+				rotation.y += dt * TAU / TAIL.spin
+				if _t > TAIL.hit_at and not atk.get("swept", false):
+					atk.swept = true
+					_strike(TAIL.dmg, TAIL.knock)
+					slam.emit(0.5)
+			else:
+				_free_tele()
+				if _t > TAIL.spin + TAIL.after:
+					_to_recover()
+			return
+		Kind.GUST:
+			if _t > GUST.after:
+				_to_recover()
+			return
 	if atk.kind == Kind.BITE:
 		if _t > BITE.follow:
 			_to_recover()
@@ -247,6 +348,36 @@ func _run_attack(dt: float) -> void:
 			_tele = null
 		if _t > FIRE.breath + FIRE.after:
 			_to_recover()
+
+## Rise out of reach, then a shadow (the telegraph) tracks the target and locks just before the slam.
+func _dive_windup(dt: float, fast: float) -> void:
+	if _t < DIVE.rise:
+		rig.position.y = lerpf(rig.position.y, DIVE.height, dt * 2.5)
+		return
+	var k: float = _t - DIVE.rise
+	_tele.visible = true
+	if k < DIVE.lock * fast:
+		var tp: Vector3 = atk.target.global_position
+		_tele.global_position = _tele.global_position.lerp(_clamp_arena(Vector3(tp.x, 0.06, tp.z)), minf(1.0, dt * 5.0))
+	_tele.progress = k / (DIVE.track * fast)
+	var to := Vector3(_tele.global_position.x - global_position.x, 0.0, _tele.global_position.z - global_position.z)
+	velocity = to * 2.0
+	_turn_toward(_tele.global_position, 3.0, dt)
+	if k >= DIVE.track * fast:
+		atk.spot = Vector3(_tele.global_position.x, global_position.y, _tele.global_position.z)
+		_anim(&"Dragon_Attack", 1.2)
+		_enter(&"attack")
+
+func _clamp_arena(p: Vector3) -> Vector3:
+	var flat := Vector2(p.x, p.z)
+	if flat.length() > ARENA_LIMIT:
+		flat = flat.normalized() * ARENA_LIMIT
+	return Vector3(flat.x, p.y, flat.y)
+
+func _free_tele() -> void:
+	if _tele:
+		_tele.queue_free()
+		_tele = null
 
 func _to_recover() -> void:
 	_end_attack()
@@ -340,6 +471,7 @@ func _attach_hurtboxes() -> void:
 		cs.shape = sphere
 		area.add_child(cs)
 		att.add_child(area)
+		_hurt_shapes.append(cs)
 		if spec[0] == &"Head":
 			_head = att
 
