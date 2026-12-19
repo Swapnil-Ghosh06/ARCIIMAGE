@@ -6,6 +6,7 @@ static var quick_restart := false # a retry skips the title
 
 @export var skip_title := false
 var player: Player
+var companions: Array[Companion] = []
 var dragon: Dragon
 var cam: CamRig
 var hud: Hud
@@ -21,6 +22,15 @@ func _ready() -> void:
 	player.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(player)
 	player.global_position = Vector3(0, 0, -18)
+	for role in [&"brute", &"healer", &"ranger"]:
+		var c: Companion = load("res://actors/companion.tscn").instantiate()
+		c.role = role
+		c.leader = player
+		c.process_mode = Node.PROCESS_MODE_PAUSABLE
+		add_child(c)
+		var slot: Vector2 = Companion.ROLES[role].slot
+		c.global_position = player.global_position + Vector3(-slot.x, 0, slot.y)
+		companions.append(c)
 	dragon = load("res://actors/dragon.tscn").instantiate()
 	add_child(dragon)
 	dragon.global_position = Vector3(0, 0, 6)
@@ -33,7 +43,7 @@ func _ready() -> void:
 	Feel.cam = cam
 	hud = Hud.new()
 	add_child(hud)
-	hud.bind(player, dragon)
+	hud.bind(player, dragon, companions)
 	screens = Screens.new()
 	add_child(screens)
 	screens.begin_pressed.connect(_begin)

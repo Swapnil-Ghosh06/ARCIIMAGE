@@ -86,6 +86,7 @@ func test_bite_hits_player_in_circle() -> void:
 	T.eq(hits, [30] as Array[int], "hit once, for 30")
 
 func test_stalks_into_range() -> void:
+	_fake() # no attacks: this checks stalking only (random attacks like the tail sweep would stop it)
 	var s := await _fight(Vector3(0, 0, 15))
 	var p: Player = s[0]
 	var d: Dragon = s[1]

@@ -37,3 +37,11 @@ static func dragon(root: Node3D, pos: Vector3) -> Dragon:
 	root.add_child(d)
 	d.global_position = pos
 	return d
+
+static func companion(root: Node3D, role: StringName, pos: Vector3, leader: Node3D = null) -> Companion:
+	var c: Companion = load("res://actors/companion.tscn").instantiate()
+	c.role = role
+	c.leader = leader
+	root.add_child(c)
+	c.global_position = pos
+	return c

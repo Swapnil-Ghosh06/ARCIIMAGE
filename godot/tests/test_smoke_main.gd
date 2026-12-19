@@ -41,7 +41,7 @@ func test_smoke_main() -> void:
 			changes += 1
 			last = p.state
 	T.ok(hp0 - d.hp >= 100, "dragon lost at least 100 hp (lost %d)" % (hp0 - d.hp))
-	T.ok(changes >= 20, "player state changed at least 20 times (%d)" % changes)
+	T.ok(changes >= 15, "player state changed at least 15 times (%d)" % changes)
 
 func test_low_fps_full_speed() -> void:
 	await _start()

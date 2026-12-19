@@ -16,8 +16,10 @@ var boss_bar: ProgressBar
 var boss_lag: ProgressBar
 var atk_label: Label
 var marker: Label
+var squad: Array = [] # [companion, hp bar, name label]
+var revive_hint: Label
 
-func bind(p: Player, d: Dragon) -> void:
+func bind(p: Player, d: Dragon, mates: Array = []) -> void:
 	player = p
 	dragon = d
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -42,6 +44,21 @@ func bind(p: Player, d: Dragon) -> void:
 	flask_text = _label("", 15, Color(0.75, 1, 0.75))
 	frame.add_child(flask_text)
 	player.stamina_refused.connect(_flash_stamina)
+	# squad frames under the player frame
+	var mates_box := VBoxContainer.new()
+	mates_box.position = Vector2(28, 118)
+	mates_box.add_theme_constant_override("separation", 3)
+	root.add_child(mates_box)
+	for c in mates:
+		var n := _label(c.display_name.to_upper(), 12, Color(0.85, 0.8, 0.72))
+		mates_box.add_child(n)
+		var b := _bar(Color(0.55, 0.16, 0.12), Vector2(200, 7))
+		mates_box.add_child(b)
+		squad.append([c, b, n])
+	revive_hint = _label("", 18, Color(0.6, 1, 0.65))
+	revive_hint.set_anchors_preset(Control.PRESET_CENTER)
+	revive_hint.position = Vector2(-120, 60)
+	root.add_child(revive_hint)
 	# boss bar, bottom centre
 	var boss := VBoxContainer.new()
 	boss.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -86,6 +103,15 @@ func _process(dt: float) -> void:
 	hp_text.text = "%d / %d" % [ceili(player.vitals.hp), player.vitals.max_hp]
 	st_bar.value = player.vitals.stamina
 	flask_text.text = "Flasks  %d" % player.flasks
+	for s in squad:
+		var c: Companion = s[0]
+		s[1].value = c.vitals.hp / c.vitals.max_hp * 100.0
+		s[2].text = c.display_name.to_upper() + ("   DOWN · HOLD E NEAR THEM" if c.state == &"dead" else "")
+		s[2].modulate = Color(1, 0.45, 0.4) if c.state == &"dead" else Color.WHITE
+	var down := player.downed_near()
+	revive_hint.visible = down != null
+	if down:
+		revive_hint.text = "REVIVING %s  %d%%" % [down.display_name.to_upper(), roundi(player.revive_progress * 100.0)] if player.state == &"revive" else "HOLD E TO REVIVE %s" % down.display_name.to_upper()
 	var k := float(dragon.hp) / Dragon.MAX_HP * 100.0
 	boss_bar.value = k
 	boss_lag.value = maxf(k, boss_lag.value - dt * 25.0) if boss_lag.value > k else k

@@ -13,6 +13,9 @@ var progress := 0.0:
 		if material_override:
 			material_override.set_shader_parameter(&"progress", v)
 
+func _enter_tree() -> void:
+	add_to_group(&"telegraph") # companions read these to know where not to stand
+
 func setup(shape_name: StringName, r: float, cone_angle := 0.0, ring_inner := 0.0) -> void:
 	shape = shape_name
 	radius = r

@@ -10,6 +10,7 @@ signal stamina_refused
 signal dodged
 signal hit_landed(target: Node3D, heavy: bool)
 signal healed(amount: int)
+signal rolled(dir: Vector3)
 
 const WALK := 5.0
 const SPRINT := 7.6
@@ -19,6 +20,8 @@ const LUNGE_STOP := 1.4
 const ROLL_SPEED := 7.5
 const SPRINT_DRAIN := 14.0
 const FLASK_HEAL := 60
+const REVIVE_TIME := 2.2
+const REVIVE_RANGE := 2.4
 const HURTBOX_MASK := 4 # layer 3: enemy hurtboxes
 const LOOPS := [&"Idle", &"Walking_A", &"Running_A", &"Running_B", &"Walking_Backwards", &"Running_Strafe_Left", &"Running_Strafe_Right", &"Blocking"]
 
@@ -31,6 +34,8 @@ var cam_yaw := 0.0
 var move_input := Vector2.ZERO
 var guard_held := false
 var sprint_held := false
+var interact_held := false
+var revive_progress := 0.0 # 0..1 while holding E over a downed companion
 var flasks := 3
 var face_yaw := 0.0
 var controllable := true
@@ -86,6 +91,7 @@ func _read_device() -> void:
 	move_input = Input.get_vector(&"move_left", &"move_right", &"move_back", &"move_forward")
 	guard_held = Input.is_action_pressed(&"guard")
 	sprint_held = Input.is_action_pressed(&"sprint")
+	interact_held = Input.is_action_pressed(&"interact")
 	for a in [&"attack_light", &"attack_heavy", &"roll", &"flask"]:
 		if Input.is_action_just_pressed(a):
 			press(a)
@@ -123,6 +129,10 @@ func _run_state(dt: float) -> void:
 	var wish := _wish()
 	match state:
 		&"free":
+			if interact_held and downed_near():
+				_enter(&"revive")
+				_act(&"Interact", 1.0)
+				return
 			if guard_held:
 				_enter(&"guard")
 				return
@@ -172,6 +182,19 @@ func _run_state(dt: float) -> void:
 			_locomote(wish, 1.2, dt, lock_target, true)
 			if _state_t >= _dur:
 				_enter(&"free")
+		&"revive":
+			velocity.x = 0.0
+			velocity.z = 0.0
+			var c := downed_near()
+			if not interact_held or c == null:
+				revive_progress = 0.0
+				_enter(&"free")
+				return
+			revive_progress += dt / REVIVE_TIME
+			if revive_progress >= 1.0:
+				revive_progress = 0.0
+				c.revive()
+				_enter(&"free")
 		&"hit":
 			velocity.x = 0.0
 			velocity.z = 0.0
@@ -210,6 +233,7 @@ func _start_roll() -> void:
 	else:
 		face_yaw = atan2(_roll_dir.x, _roll_dir.z)
 	_dur = minf(0.62, _act(clip, 1.35, 0.05))
+	rolled.emit(_roll_dir)
 	_queued = 0
 	_combo = 0
 	_enter(&"roll")
@@ -263,6 +287,13 @@ func _die() -> void:
 	anim_tree.active = false
 	_ap.play(&"Death_A", 0.15)
 	died.emit()
+
+## A downed companion close enough to revive, or null.
+func downed_near() -> Node3D:
+	for h in get_tree().get_nodes_in_group(&"hero"):
+		if h != self and h.state == &"dead" and h.has_method(&"revive") and h.global_position.distance_to(global_position) < REVIVE_RANGE:
+			return h
+	return null
 
 # ------------------------------------------------------------------ helpers
 func _enter(s: StringName) -> void:
