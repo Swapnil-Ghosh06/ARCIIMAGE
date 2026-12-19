@@ -9,6 +9,7 @@ config/features=PackedStringArray("4.8", "GL Compatibility")
 
 [autoload]
 Controls="*res://combat/controls.gd"
+Feel="*res://fx/feel.gd"
 
 [display]
 window/size/viewport_width=1280
