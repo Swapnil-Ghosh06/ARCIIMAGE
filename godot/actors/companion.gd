@@ -51,15 +51,11 @@ func _ready() -> void:
 	vitals = Vitals.new(_cfg.hp)
 	_cd = randf()
 	_strafe = 1.0 if randf() < 0.5 else -1.0
-	model = load("res://assets/%s.glb" % _cfg.hero).instantiate()
+	model = load("res://assets/heroes/%s.scn" % _cfg.hero.to_lower()).instantiate()
 	model.name = "Model"
 	add_child(model)
-	Gear.dress(model, _cfg.hero)
 	_fit_height(_cfg.height)
-	_ap = AnimationPlayer.new() # the companion models ship without clips (export size); same rig as the Knight
-	model.add_child(_ap)
-	_ap.root_node = NodePath("..")
-	_ap.add_animation_library(&"", shared_clips())
+	_ap = model.get_node("AnimationPlayer")
 	for n in [&"Idle", &"Running_A"]:
 		if _ap.has_animation(n):
 			_ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
@@ -213,16 +209,6 @@ func revive() -> void:
 	_timer = minf(1.2, _play_once(&"Lie_StandUp", 1.2))
 	revived.emit()
 	Feel.number(global_position + Vector3(0, 2.1, 0), "BACK ON THEIR FEET", &"heal")
-
-## The Knight's animation library, loaded once and shared by every companion (KayKit heroes share one rig).
-static var _clips: AnimationLibrary
-static func shared_clips() -> AnimationLibrary:
-	if _clips == null:
-		var knight: Node = load("res://assets/Knight.glb").instantiate()
-		var ap: AnimationPlayer = knight.find_children("*", "AnimationPlayer", true, false)[0]
-		_clips = ap.get_animation_library(&"")
-		knight.free()
-	return _clips
 
 # ------------------------------------------------------------------ helpers
 func _danger() -> Telegraph:

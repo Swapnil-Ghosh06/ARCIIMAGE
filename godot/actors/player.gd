@@ -61,7 +61,6 @@ var _spin_shape := SphereShape3D.new()
 
 func _ready() -> void:
 	_spin_shape.radius = 3.0
-	Gear.dress(model, "Knight")
 	_fit_model(1.85)
 	_ap = model.find_children("*", "AnimationPlayer", true)[0]
 	_build_anim_tree()

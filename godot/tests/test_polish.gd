@@ -22,14 +22,14 @@ func test_hit_on_dragon_plays_hit() -> void:
 	d.on_hit(20, p)
 	T.eq(Sfx.played.get(&"hit", 0), n0 + 1, "a hit sound per hit")
 
-func test_gear_hides_novelty_hats() -> void:
+func test_companions_carry_their_weapons() -> void:
 	root = Fixture.world(tree)
 	var c := Fixture.companion(root, &"healer", Vector3.ZERO)
+	var r := Fixture.companion(root, &"ranger", Vector3(3, 0, 0))
 	await Fixture.frames(tree, 1)
-	var hat: Node3D = c.model.find_child("Mage_Hat", true, false)
-	var wand: Node3D = c.model.find_child("1H_Wand", true, false)
-	T.ok(hat != null and not hat.visible, "the cone hat is hidden")
-	T.ok(wand != null and wand.visible, "the wand stays")
+	T.ok(c.model.find_child("2H_Staff", true, false) != null, "the mage holds a staff")
+	T.ok(r.model.find_child("1H_Crossbow", true, false) != null, "the rogue holds a crossbow")
+	T.ok(c.model.find_child("Head", true, false) != null, "adult head from the base body")
 
 func test_hit_flash_is_brief_and_subtle() -> void:
 	root = Fixture.world(tree)
@@ -38,13 +38,16 @@ func test_hit_flash_is_brief_and_subtle() -> void:
 	await Fixture.frames(tree, 2)
 	d.on_hit(20, p)
 	Engine.time_scale = 0.06 # hitstop must not stretch the flash
-	await Fixture.frames(tree, 1)
+	await tree.process_frame
+	await tree.process_frame
 	var peak := 0.0
 	for m in d._mats:
 		peak = maxf(peak, m[0].emission.v * m[0].emission_energy_multiplier - m[1].v * m[2])
 	T.ok(peak > 0.0 and peak < 0.5, "flash adds a little light, not a glow (%.2f)" % peak)
-	await tree.create_timer(0.25, true, false, true).timeout
-	await Fixture.frames(tree, 1)
+	var until := Time.get_ticks_msec() + 250 # the flash runs on real time; engine timers can outpace it headless
+	while Time.get_ticks_msec() < until:
+		await tree.process_frame
+	await tree.process_frame
 	Engine.time_scale = 1.0
 	T.eq(d._mats[0][0].emission, d._mats[0][1], "flash gone after 0.25 s real time")
 

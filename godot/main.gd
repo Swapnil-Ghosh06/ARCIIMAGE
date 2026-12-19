@@ -47,6 +47,9 @@ func _ready() -> void:
 	cam.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(cam)
 	cam.player = player
+	var edge := arena.find_child("Boundary") as CollisionObject3D
+	if edge: # the invisible edge wall keeps bodies in; it must not shove the camera into the knight
+		cam.arm.add_excluded_object(edge.get_rid())
 	cam.global_position = player.global_position + Vector3(0, 1.55, 0)
 	Feel.cam = cam
 	Sfx.loop(&"ambient", true, self, -12.0)

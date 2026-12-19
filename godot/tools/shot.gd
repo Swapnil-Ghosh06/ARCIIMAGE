@@ -18,6 +18,11 @@ func _initialize() -> void:
 	var m: Node3D = load(a[0]).instantiate()
 	root.add_child(m)
 	var ap: AnimationPlayer = m.find_children("*", "AnimationPlayer", true, false).front() if m.find_children("*", "AnimationPlayer", true, false) else null
+	if a.size() > 5: # extra library (baked hero clips)
+		ap = AnimationPlayer.new()
+		m.add_child(ap)
+		ap.root_node = NodePath("..")
+		ap.add_animation_library(&"", load(a[5]))
 	if ap:
 		print("anims: ", ap.get_animation_list())
 		if a.size() > 2:
@@ -36,7 +41,7 @@ func _initialize() -> void:
 	root.add_child(cam)
 	var c := box.get_center()
 	var r := box.size.length()
-	cam.look_at_from_position(c + Vector3(0, r * 0.15, r * 0.95), c)
+	cam.look_at_from_position(c + Vector3(r * 0.3, r * 0.1, r * 1.1), c)
 	for i in 6:
 		await process_frame
 	get_root().get_texture().get_image().save_png(a[1])

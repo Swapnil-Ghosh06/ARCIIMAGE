@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://duhry1dj3y8k3"
-path="res://.godot/imported/Mage.glb-55885d3d8f38084fe8dcf0f619f8fbaa.scn"
+uid="uid://cu8h8fg2u8rk"
+path="res://.godot/imported/Eyebrows_Regular.gltf-69b4ec7fe3caa1927857844cda100b20.scn"
 
 [deps]
 
-source_file="res://assets/Mage.glb"
-dest_files=["res://.godot/imported/Mage.glb-55885d3d8f38084fe8dcf0f619f8fbaa.scn"]
+source_file="res://assets/heroes/src/Eyebrows_Regular.gltf"
+dest_files=["res://.godot/imported/Eyebrows_Regular.gltf-69b4ec7fe3caa1927857844cda100b20.scn"]
 
 [params]
 
@@ -25,13 +25,13 @@ nodes/import_as_skeleton_bones=false
 nodes/use_name_suffixes=true
 nodes/use_node_type_suffixes=true
 meshes/ensure_tangents=true
-meshes/generate_lods=true
+meshes/generate_lods=false
 meshes/create_shadow_meshes=true
 meshes/light_baking=1
 meshes/lightmap_texel_size=0.2
 meshes/force_disable_compression=false
 skins/use_named_skins=true
-animation/import=false
+animation/import=true
 animation/fps=30
 animation/trimming=false
 animation/remove_immutable_tracks=true

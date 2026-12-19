@@ -69,3 +69,15 @@ func test_camera_stays_behind_player() -> void:
 		await tree.process_frame
 		closest = minf(closest, cam.cam.global_position.distance_to(main.player.global_position + Vector3(0, 1.55, 0)))
 	T.ok(closest > 3.0, "camera came within %.2f m of the player's head" % closest)
+
+## The arena's invisible edge wall must not pull the camera into the knight's head near the edge.
+func test_camera_ignores_invisible_edge_wall() -> void:
+	await _start()
+	var cam: CamRig = main.cam
+	main.player.global_position = Vector3(0, 0, 20) # 5 m from the wall
+	cam.yaw = 0.0 # look toward the centre: the camera sits behind, out past the wall
+	cam.pitch = 0.24
+	for f in 90:
+		await tree.process_frame
+	var d := cam.cam.global_position.distance_to(main.player.global_position + Vector3(0, 1.55, 0))
+	T.ok(d > 7.0, "camera kept its distance (%.2f m)" % d)
