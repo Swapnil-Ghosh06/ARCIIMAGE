@@ -18,6 +18,8 @@ Then it uses that against you. After every attempt, the *What Varekhal learned* 
 
 No login, no server, no install. The dragon's memory lives in your browser's localStorage. Use *Make it forget* to wipe it.
 
+![Gameplay: a combo, Varekhal's sweeping fire breath, rolling out of the cone, and the Mage healing the squad](docs/gameplay.gif)
+
 ### The game
 
 - **Third-person soulslike combat.** A three-hit combo and a whirlwind heavy attack. Rolls have invulnerability frames. Guard and stamina govern everything, and you get hit-stop, lock-on and healing flasks.
