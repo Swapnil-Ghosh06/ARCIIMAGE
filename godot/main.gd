@@ -3,6 +3,9 @@ extends Node3D
 ## Builds the arena, the knight, Varekhal, the camera, HUD and screens, and wires game feel.
 
 static var quick_restart := false # a retry skips the title
+static var run_start_ms := 0 # for the victory screen: time and falls across retries
+static var falls := 0
+const SECTOR_EVERY := 0.8
 
 @export var skip_title := false
 var player: Player
@@ -12,6 +15,8 @@ var cam: CamRig
 var hud: Hud
 var screens: Screens
 var state := &"title" # title | fight | paused | fallen | victory
+var _attempt_open := false # one brain attempt per fight, closed exactly once
+var _sector_t := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS # main handles Esc while paused; the world below pauses
@@ -49,10 +54,19 @@ func _ready() -> void:
 	screens.begin_pressed.connect(_begin)
 	screens.resume_pressed.connect(func(): _pause(false))
 	screens.retry_pressed.connect(_retry)
+	screens.forget_pressed.connect(func(): Mind.forget(); screens.set_record(Mind.journal()))
 	screens.settings_changed.connect(func(sens, inv): cam.sens = sens; cam.invert_y = inv)
 	_wire_feel()
-	player.died.connect(func(): _end(&"fallen"))
-	dragon.died.connect(func(): _end(&"victory"))
+	player.died.connect(func():
+		falls += 1
+		_close_attempt(true)
+		_end(&"fallen"))
+	dragon.died.connect(func():
+		_close_attempt(false)
+		_end(&"victory"))
+	player.rolled.connect(func(dir):
+		if state == &"fight":
+			Mind.observe_dodge(BrainViews.dodge_dir(dragon.global_position, player.global_position, dir)))
 	if skip_title or quick_restart:
 		quick_restart = false
 		_begin()
@@ -72,6 +86,9 @@ func _wire_feel() -> void:
 	dragon.slam.connect(func(k): Feel.shake(k))
 
 func _begin() -> void:
+	_attempt_open = true
+	if run_start_ms == 0:
+		run_start_ms = Time.get_ticks_msec()
 	_set_state(&"fight")
 	player.lock_target = dragon
 	_capture()
@@ -84,6 +101,15 @@ func _set_state(s: StringName) -> void:
 	get_tree().paused = s == &"paused"
 	hud.visible = fighting or s == &"paused"
 	screens.show_screen(s)
+	var j := Mind.journal()
+	match s:
+		&"title":
+			screens.set_record(j)
+		&"fallen":
+			screens.show_journal(&"fallen", "Attempt %d. Varekhal remembers everything you just did." % j.attempts, j.lines)
+		&"victory":
+			var t := (Time.get_ticks_msec() - run_start_ms) / 1000
+			screens.show_journal(&"victory", "Time %dm %ds · Falls %d · Varekhal's record vs you: %d–%d" % [t / 60, t % 60, falls, j.wins, j.attempts - j.wins], j.lines)
 	if not fighting:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -99,10 +125,25 @@ func _end(kind: StringName) -> void:
 	if is_inside_tree():
 		_set_state(kind)
 
+func _close_attempt(dragon_won: bool) -> void:
+	if _attempt_open:
+		_attempt_open = false
+		Mind.end_attempt(dragon_won)
+
 func _retry() -> void:
+	_close_attempt(true) # restarting mid-fight counts for the dragon; after a fall or a win it is closed already
 	quick_restart = true
 	get_tree().paused = false
-	get_tree().reload_current_scene()
+	if get_tree().current_scene == self: # tests run main as a plain child
+		get_tree().reload_current_scene()
+
+func _process(dt: float) -> void:
+	if state != &"fight":
+		return
+	_sector_t -= dt
+	if _sector_t <= 0.0:
+		_sector_t = SECTOR_EVERY
+		Mind.observe_sector(BrainViews.sector(dragon.global_position, dragon.rotation.y, player.global_position))
 
 ## Capture the mouse for camera look; if the browser refuses, clicks and keys still work.
 func _capture() -> void:

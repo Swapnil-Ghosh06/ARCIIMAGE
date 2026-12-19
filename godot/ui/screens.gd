@@ -6,11 +6,15 @@ signal begin_pressed
 signal resume_pressed
 signal retry_pressed
 signal settings_changed(sens: float, invert: bool)
+signal forget_pressed
 
 const GOLD := Color(0.93, 0.8, 0.55)
 var pages := {}
 var sens := 1.0
 var invert := false
+var record: Label
+var forget_btn: Button
+var journals := {} # page -> [subtitle label, list box]
 
 func _ready() -> void:
 	layer = 10
@@ -18,9 +22,60 @@ func _ready() -> void:
 	pages[&"title"] = _page("CINIS DISCENS", "Varekhal, the ash that learns",
 		"Stand against a dragon that studies how you fight.\nJ combo · K whirlwind · Space roll · Q guard · F flask · Tab lock on\nTwo-finger swipe or arrow keys turn the camera.",
 		[["Begin the hunt", begin_pressed]])
+	var col: VBoxContainer = pages[&"title"].get_child(0)
+	record = _label("", 16, Color(1, 0.62, 0.35))
+	col.add_child(record)
+	col.move_child(record, 2)
+	forget_btn = Button.new()
+	forget_btn.flat = true
+	forget_btn.add_theme_font_size_override("font_size", 13)
+	forget_btn.add_theme_color_override("font_color", Color(0.7, 0.62, 0.58))
+	forget_btn.pressed.connect(_on_forget)
+	col.add_child(forget_btn)
+	_reset_forget()
 	pages[&"paused"] = _page("PAUSED", "", "", [["Resume", resume_pressed], ["Restart the fight", retry_pressed]], true)
 	pages[&"fallen"] = _page("FALLEN", "Varekhal remembers.", "", [["Rise again", retry_pressed]])
 	pages[&"victory"] = _page("VAREKHAL FALLS", "The ash settles.", "", [["Fight again", retry_pressed]])
+	for k in [&"fallen", &"victory"]:
+		var c: VBoxContainer = pages[k].get_child(0)
+		var line := _label("", 16, Color(0.9, 0.84, 0.78))
+		c.add_child(line)
+		c.move_child(line, 2)
+		c.add_child(_label("WHAT VAREKHAL LEARNED", 14, GOLD))
+		var list := VBoxContainer.new()
+		list.add_theme_constant_override("separation", 4)
+		c.add_child(list)
+		c.move_child(list, c.get_child_count() - 1)
+		journals[k] = [line, list]
+
+## Title line: how often it has fought you.
+func set_record(j: Dictionary) -> void:
+	var n: int = j.get("attempts", 0)
+	record.text = "Varekhal has never seen you fight. Yet." if n == 0 else "Varekhal has fought your squad %d time%s and won %d. It remembers." % [n, "" if n == 1 else "s", j.get("wins", 0)]
+
+## Fallen and victory pages: a summary line and the brain's journal, in its own words.
+func show_journal(page: StringName, line: String, lines: Array) -> void:
+	journals[page][0].text = line
+	var list: VBoxContainer = journals[page][1]
+	for c in list.get_children():
+		c.queue_free()
+	for t in (lines if lines.size() else ["It is still watching. Fight it to teach it."]):
+		var l := _label(t, 15, Color(0.85, 0.8, 0.76))
+		l.custom_minimum_size = Vector2(720, 0)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		list.add_child(l)
+
+func _on_forget() -> void:
+	if forget_btn.get_meta(&"armed", false):
+		_reset_forget()
+		forget_pressed.emit()
+	else:
+		forget_btn.set_meta(&"armed", true)
+		forget_btn.text = "Click again to erase everything it learned"
+
+func _reset_forget() -> void:
+	forget_btn.set_meta(&"armed", false)
+	forget_btn.text = "Make it forget"
 
 func show_screen(s: StringName) -> void:
 	for k in pages:
