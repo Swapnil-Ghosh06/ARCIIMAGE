@@ -18,6 +18,8 @@ var atk_label: Label
 var marker: Label
 var squad: Array = [] # [companion, hp bar, name label]
 var revive_hint: Label
+var vignette: ColorRect
+var _hurt := 0.0
 
 func bind(p: Player, d: Dragon, mates: Array = []) -> void:
 	player = p
@@ -95,6 +97,14 @@ func bind(p: Player, d: Dragon, mates: Array = []) -> void:
 		keys.add_child(_key(k[0], k[1]))
 	marker = _label("•", 34, Color(1, 0.9, 0.75, 0.9))
 	root.add_child(marker)
+	vignette = ColorRect.new()
+	vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := ShaderMaterial.new()
+	sh.shader = preload("res://ui/vignette.gdshader")
+	vignette.material = sh
+	root.add_child(vignette)
+	root.move_child(vignette, 0)
 
 func _process(dt: float) -> void:
 	if player == null:
@@ -103,6 +113,10 @@ func _process(dt: float) -> void:
 	hp_text.text = "%d / %d" % [ceili(player.vitals.hp), player.vitals.max_hp]
 	st_bar.value = player.vitals.stamina
 	flask_text.text = "Flasks  %d" % player.flasks
+	# red edges: a flash when hurt, a slow pulse when close to death
+	_hurt = maxf(0.0, _hurt - dt * 1.6)
+	var low := clampf(1.0 - player.vitals.hp / (player.vitals.max_hp * 0.3), 0.0, 1.0) if player.state != &"dead" else 0.0
+	vignette.material.set_shader_parameter(&"strength", maxf(_hurt, low * (0.45 + 0.2 * sin(Time.get_ticks_msec() * 0.006))))
 	for s in squad:
 		var c: Companion = s[0]
 		s[1].value = c.vitals.hp / c.vitals.max_hp * 100.0
@@ -120,6 +134,10 @@ func _process(dt: float) -> void:
 	marker.visible = player.lock_target != null and cam != null and not cam.is_position_behind(dragon.global_position)
 	if marker.visible:
 		marker.position = cam.unproject_position(dragon.global_position + Vector3(0, 5, 0)) - Vector2(10, 16)
+
+## Red flash at the screen edges, bigger for bigger hits.
+func hurt(amount: float) -> void:
+	_hurt = maxf(_hurt, clampf(amount / 45.0, 0.3, 1.0))
 
 func _flash_stamina() -> void:
 	var tw := st_bar.create_tween().set_ignore_time_scale(true)

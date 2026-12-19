@@ -11,6 +11,7 @@ config/features=PackedStringArray("4.8", "GL Compatibility")
 Controls="*res://combat/controls.gd"
 Feel="*res://fx/feel.gd"
 Mind="*res://brain/mind.gd"
+Sfx="*res://fx/sfx.gd"
 
 [display]
 window/size/viewport_width=1280

@@ -61,6 +61,7 @@ var _spin_shape := SphereShape3D.new()
 
 func _ready() -> void:
 	_spin_shape.radius = 3.0
+	Gear.dress(model, "Knight")
 	_fit_model(1.85)
 	_ap = model.find_children("*", "AnimationPlayer", true)[0]
 	_build_anim_tree()
@@ -213,6 +214,7 @@ func _start_attack(atk: Dictionary) -> bool:
 		var w := _wish()
 		face_yaw = atan2(w.x, w.z)
 	_swing.begin(atk)
+	Sfx.play(&"swing_heavy" if atk.heavy else &"swing", global_position + Vector3(0, 1, 0), -3.0)
 	_dur = _act(atk.clip, atk.speed)
 	_enter(&"attack")
 	return true
@@ -234,6 +236,7 @@ func _start_roll() -> void:
 		face_yaw = atan2(_roll_dir.x, _roll_dir.z)
 	_dur = minf(0.62, _act(clip, 1.35, 0.05))
 	rolled.emit(_roll_dir)
+	Sfx.play(&"roll", global_position, -4.0)
 	_queued = 0
 	_combo = 0
 	_enter(&"roll")
@@ -264,6 +267,7 @@ func receive_hit(dmg: int, from: Vector3, knock: float, unblockable: bool) -> bo
 		if vitals.stamina > 0.0:
 			amount *= 0.2
 			guarded = true
+			Sfx.play(&"block", global_position + Vector3(0, 1.2, 0))
 			_act(&"Block_Hit", 1.4)
 		else:
 			vitals.stamina = 0.0 # guard broken: full damage and a long stagger below

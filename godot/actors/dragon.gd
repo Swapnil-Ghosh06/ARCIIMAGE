@@ -40,6 +40,8 @@ var _forced := -1
 var _head: Node3D
 var _hurt_shapes: Array[CollisionShape3D] = []
 var _airborne := false
+var _mats: Array = [] # [material, base emission, base energy] for the hit flash
+var _flash := 0.0
 
 @onready var rig: Node3D = $Rig
 @onready var model: Node3D = $Rig/Model
@@ -82,6 +84,8 @@ func on_hit(dmg: int, from: Node3D) -> void:
 	Mind.observe_damage(ally if ally != null else 0, d)
 	var at := global_position.lerp(from.global_position, 0.6) + Vector3(0, 2.2, 0) if from else global_position + Vector3(0, 3, 0)
 	damaged.emit(d, mult > 1.0, at)
+	Sfx.play(&"hit_heavy" if mult > 1.0 else &"hit", at)
+	_flash = 1.0
 	hp_changed.emit(hp, MAX_HP)
 	var frac := float(hp) / MAX_HP
 	if hp <= 0:
@@ -100,6 +104,7 @@ func _enrage(p: int) -> void:
 	phase = p
 	_end_attack()
 	_enter(&"roar")
+	Sfx.play(&"roar", global_position, 4.0)
 	_anim(&"Dragon_Attack", 0.6)
 	slam.emit(0.9)
 
@@ -107,6 +112,7 @@ func _die() -> void:
 	_end_attack()
 	_enter(&"dead")
 	_anim(&"Dragon_Death", 0.6)
+	Sfx.play(&"roar", global_position, 4.0, 0.7)
 	slam.emit(1.0)
 	died.emit()
 
@@ -151,6 +157,7 @@ func is_airborne() -> bool:
 func _begin_attack(a: Dictionary) -> void:
 	atk = a
 	attack_named.emit(NAMES[a.kind])
+	Sfx.play(&"whoosh" if a.kind == Kind.DIVE else &"growl", global_position, 2.0)
 	_tele = preload("res://fx/telegraph.tscn").instantiate()
 	get_parent().add_child(_tele)
 	match a.kind:
@@ -182,6 +189,7 @@ func _end_attack() -> void:
 		_tele.queue_free()
 		_tele = null
 	fire.emitting = false
+	Sfx.loop(&"fire", false, self)
 	atk = {}
 
 ## Hit every hero inside the telegraph; once per attack unless `multi`.
@@ -264,6 +272,8 @@ func _run_windup(dt: float, fast: float) -> void:
 			if _tele.progress >= 1.0:
 				_anim(&"Dragon_Attack2", 1.1)
 				_strike(GUST.dmg, GUST.knock)
+				Sfx.play(&"whoosh", global_position, 4.0, 0.8)
+				Feel.ring(global_position, GUST.radius, Color(0.7, 0.75, 0.8, 0.5))
 				slam.emit(0.5)
 				_free_tele()
 				_enter(&"attack")
@@ -283,6 +293,8 @@ func _run_windup(dt: float, fast: float) -> void:
 		rig.position.y = lerpf(rig.position.y, 0.6, dt * 6.0)
 		if k >= 1.0:
 			_strike(BITE.dmg, BITE.knock)
+			Sfx.play(&"slam", atk.spot, -4.0, 1.5)
+			Feel.ring(atk.spot, BITE.radius)
 			slam.emit(0.45)
 			_enter(&"attack")
 	else:
@@ -296,6 +308,7 @@ func _run_windup(dt: float, fast: float) -> void:
 		if k >= 1.0:
 			_anim(&"Dragon_Attack2", 0.95)
 			fire.emitting = true
+			Sfx.loop(&"fire", true, self, 2.0)
 			_enter(&"attack")
 
 func _run_attack(dt: float) -> void:
@@ -307,6 +320,8 @@ func _run_attack(dt: float) -> void:
 			if _t > DIVE.slam_at and not atk.get("slammed", false):
 				atk.slammed = true
 				_strike(DIVE.dmg, DIVE.knock, false, true)
+				Sfx.play(&"slam", global_position, 6.0)
+				Feel.ring(global_position, DIVE.radius * 1.3)
 				slam.emit(1.0)
 				_free_tele()
 			if _t > DIVE.end:
@@ -318,6 +333,7 @@ func _run_attack(dt: float) -> void:
 				if _t > TAIL.hit_at and not atk.get("swept", false):
 					atk.swept = true
 					_strike(TAIL.dmg, TAIL.knock)
+					Sfx.play(&"whoosh", global_position, 3.0, 1.3)
 					slam.emit(0.5)
 			else:
 				_free_tele()
@@ -343,6 +359,7 @@ func _run_attack(dt: float) -> void:
 			_strike(FIRE.tick_dmg, 0.0, true)
 	else:
 		fire.emitting = false
+		Sfx.loop(&"fire", false, self)
 		if _tele:
 			_tele.queue_free()
 			_tele = null
@@ -441,10 +458,10 @@ func _recolor() -> void:
 			mat.albedo_color = l[0]
 			mat.roughness = l[2]
 			mat.metallic = l[3]
-			if l[1] != Color.BLACK:
-				mat.emission_enabled = true
-				mat.emission = l[1]
-				mat.emission_energy_multiplier = 6.0 if name == "Eyes" else 1.0
+			mat.emission_enabled = true # all surfaces, so a hit can flash them
+			mat.emission = l[1]
+			mat.emission_energy_multiplier = 6.0 if name == "Eyes" else 1.0
+			_mats.append([mat, l[1], mat.emission_energy_multiplier])
 			mat.rim_enabled = true
 			mat.rim = 0.4
 			mat.rim_tint = 0.8
@@ -475,7 +492,12 @@ func _attach_hurtboxes() -> void:
 		if spec[0] == &"Head":
 			_head = att
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if _flash > 0.0:
+		_flash = maxf(0.0, _flash - dt * 7.0)
+		for m in _mats:
+			m[0].emission = m[1].lerp(Color(1, 0.5, 0.25), _flash * 0.6)
+			m[0].emission_energy_multiplier = m[2] + _flash * 1.5
 	if _head == null:
 		return
 	# fire and the eye glow follow the head; the breath points along the dragon's facing, angled down

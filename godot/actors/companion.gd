@@ -54,6 +54,7 @@ func _ready() -> void:
 	model = load("res://assets/%s.glb" % _cfg.hero).instantiate()
 	model.name = "Model"
 	add_child(model)
+	Gear.dress(model, _cfg.hero)
 	_fit_height(_cfg.height)
 	_ap = AnimationPlayer.new() # the companion models ship without clips (export size); same rig as the Knight
 	model.add_child(_ap)
@@ -166,6 +167,7 @@ func _cast_tick() -> void:
 		&"melee":
 			if is_instance_valid(_target) and _target.state != &"dead":
 				var reach := 1.9 + (0.6 if _target.radius > 2.0 else 0.0)
+				Sfx.play(&"swing", global_position + Vector3(0, 1, 0), -6.0, 0.85)
 				if _edge(_target) <= reach:
 					_target.on_hit(roundi(17.0 + randf() * 6.0), self)
 		&"heal":
@@ -174,12 +176,14 @@ func _cast_tick() -> void:
 				var amt := minf(HEAL_AMOUNT, h.vitals.max_hp - h.vitals.hp)
 				h.vitals.hp += amt
 				Mind.observe_heal(ally_index, amt)
+				Sfx.play(&"heal", h.global_position, -2.0)
 				Feel.number(h.global_position + Vector3(0, 2, 0), "+%d" % roundi(amt), &"heal")
 		&"bolt", &"arrow":
 			if is_instance_valid(_target):
 				var fwd := Vector3(sin(face_yaw), 0.0, cos(face_yaw))
 				var from := global_position + fwd * 0.6 + Vector3(0, 1.3, 0)
 				var bolt := _cast == &"bolt"
+				Sfx.play(_cast, from, -4.0)
 				Projectile.shoot(get_parent(), from, _target, 15.0 if bolt else 12.0, 20.0 if bolt else 34.0, self, _cast)
 
 ## Damage from an enemy. Companions do not guard or roll: they dodge by running out of telegraphs.

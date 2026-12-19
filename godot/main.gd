@@ -46,6 +46,7 @@ func _ready() -> void:
 	cam.player = player
 	cam.global_position = player.global_position + Vector3(0, 1.55, 0)
 	Feel.cam = cam
+	Sfx.loop(&"ambient", true, self, -12.0)
 	hud = Hud.new()
 	add_child(hud)
 	hud.bind(player, dragon, companions)
@@ -79,10 +80,16 @@ func _wire_feel() -> void:
 		Feel.shake(0.25 if heavy else 0.12))
 	player.damaged.connect(func(a):
 		Feel.number(player.global_position + Vector3(0, 2, 0), str(a), &"taken")
+		Sfx.play(&"hit_heavy", player.global_position + Vector3(0, 1, 0), -2.0, 0.85)
+		hud.hurt(a)
 		Feel.shake(minf(0.6, a / 50.0)))
 	player.dodged.connect(func(): Feel.number(player.global_position + Vector3(0, 2.1, 0), "DODGED", &"dodge"))
-	player.healed.connect(func(a): Feel.number(player.global_position + Vector3(0, 2, 0), "+%d" % a, &"heal"))
-	dragon.damaged.connect(func(a, crit, at): Feel.number(at, str(a), &"crit" if crit else &"hit"))
+	player.healed.connect(func(a):
+		Sfx.play(&"heal", player.global_position, -4.0)
+		Feel.number(player.global_position + Vector3(0, 2, 0), "+%d" % a, &"heal"))
+	dragon.damaged.connect(func(a, crit, at):
+		Feel.number(at, str(a), &"crit" if crit else &"hit")
+		Feel.sparks(at, Color(1, 0.55, 0.2) if crit else Color(1, 0.85, 0.6), 28 if crit else 16))
 	dragon.slam.connect(func(k): Feel.shake(k))
 
 func _begin() -> void:
