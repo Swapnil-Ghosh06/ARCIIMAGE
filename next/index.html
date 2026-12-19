@@ -32,9 +32,9 @@ body { background: #07050a; color: #d8c9b8; overflow: hidden; touch-action: none
 </div>
 <script src="index.js"></script>
 <script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2032404,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
-const engine = new Engine(GODOT_CONFIG);
-(function () {
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2949588,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+function startGodot() {
+  const engine = new Engine(GODOT_CONFIG);
   const status = document.getElementById('status');
   const fill = document.getElementById('fill');
   const notice = document.getElementById('notice');
@@ -49,7 +49,42 @@ const engine = new Engine(GODOT_CONFIG);
   engine.startGame({
     onProgress: (cur, total) => { if (cur > 0 && total > 0) fill.style.width = (100 * cur / total) + '%'; },
   }).then(() => status.remove(), fail);
-}());
+}
+</script>
+<script type="module">
+// Varekhal's brain: the Rust model (crates/web) as window.arcii, sharing the Three.js game's save.
+const KEY = 'arciimage.varekhal.v1';
+const seed = () => (Math.random() * 2 ** 31) >>> 0;
+try {
+  const mod = await import('./arcii_web.js');
+  await mod.default();
+  let brain = new mod.Brain(seed());
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (saved && !brain.load(Uint8Array.from(atob(saved), (c) => c.charCodeAt(0)))) brain = new mod.Brain(seed());
+  } catch { brain = new mod.Brain(seed()); } // corrupt or unreadable save: start fresh
+  const save = () => {
+    const b = brain.save();
+    let s = '';
+    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    try { localStorage.setItem(KEY, btoa(s)); } catch { /* storage blocked or full: keep playing */ }
+  };
+  window.arcii = {
+    decide: (csv) => brain.decide(Float32Array.from(String(csv).split(',').map(Number))),
+    reward: (r) => brain.reward(r),
+    observe_damage: (a, x) => brain.observe_damage(a, x),
+    observe_heal: (a, x) => brain.observe_heal(a, x),
+    observe_dodge: (d) => brain.observe_dodge(d),
+    observe_sector: (s) => brain.observe_sector(s),
+    note_hit: (k) => brain.note_hit(k),
+    end_attempt: (won) => { brain.end_attempt(!!won); save(); },
+    journal: () => brain.journal(),
+    forget: () => { try { localStorage.removeItem(KEY); } catch { /* blocked */ } brain = new mod.Brain(seed()); },
+  };
+} catch (e) {
+  console.warn('Varekhal brain unavailable, using the local fallback:', e && e.message);
+}
+startGodot();
 </script>
 </body>
 </html>
