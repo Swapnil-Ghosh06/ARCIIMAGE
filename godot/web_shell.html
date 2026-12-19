@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+<title>Cinis Discens — The Ash That Learns</title>
+<style>
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+body { background: #07050a; color: #d8c9b8; overflow: hidden; touch-action: none; font-family: Georgia, 'Times New Roman', serif; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+#status { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1.2rem;
+  background: radial-gradient(ellipse at 50% 60%, #2a0f08 0%, #07050a 70%); }
+#status h1 { margin: 0; font-weight: normal; letter-spacing: .35em; font-size: clamp(1.6rem, 4vw, 3rem); color: #f0b070; text-shadow: 0 0 18px #ff5a1f88; }
+#status p { margin: 0; letter-spacing: .2em; font-size: .9rem; opacity: .7; }
+#bar { width: min(420px, 60vw); height: 4px; background: #241a18; overflow: hidden; }
+#fill { height: 100%; width: 0; background: linear-gradient(90deg, #a3360f, #ff8a3d); transition: width .2s; }
+#notice { display: none; max-width: 36rem; margin: 0 2rem; padding: 1rem; border: 1px solid #9b3943; background: #3a1d22; text-align: center; line-height: 1.4; font-family: sans-serif; }
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas">Your browser does not support the canvas tag.</canvas>
+<noscript>This game needs JavaScript.</noscript>
+<div id="status">
+  <h1>CINIS DISCENS</h1>
+  <p>the ash that learns</p>
+  <div id="bar"><div id="fill"></div></div>
+  <div id="notice"></div>
+</div>
+<script src="$GODOT_URL"></script>
+<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const engine = new Engine(GODOT_CONFIG);
+(function () {
+  const status = document.getElementById('status');
+  const fill = document.getElementById('fill');
+  const notice = document.getElementById('notice');
+  function fail(err) {
+    console.error(err);
+    notice.textContent = err instanceof Error ? err.message : String(err || 'An unknown error occurred.');
+    notice.style.display = 'block';
+    document.getElementById('bar').style.display = 'none';
+  }
+  const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
+  if (missing.length) { fail('Your browser is missing features this game needs:\n' + missing.join('\n')); return; }
+  engine.startGame({
+    onProgress: (cur, total) => { if (cur > 0 && total > 0) fill.style.width = (100 * cur / total) + '%'; },
+  }).then(() => status.remove(), fail);
+}());
+</script>
+</body>
+</html>

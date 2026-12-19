@@ -76,7 +76,7 @@ func bind(p: Player, d: Dragon) -> void:
 	root.add_child(keys)
 	for k in [["J", "Combo"], ["K", "Whirlwind"], ["Space", "Roll"], ["Q", "Guard"], ["F", "Flask"], ["Tab", "Lock on"]]:
 		keys.add_child(_key(k[0], k[1]))
-	marker = _label("◎", 26, Color(1, 0.9, 0.75, 0.9))
+	marker = _label("•", 34, Color(1, 0.9, 0.75, 0.9))
 	root.add_child(marker)
 
 func _process(dt: float) -> void:

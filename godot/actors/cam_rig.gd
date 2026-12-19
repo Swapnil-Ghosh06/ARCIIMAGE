@@ -70,9 +70,11 @@ func _process(dt: float) -> void:
 	global_position = global_position.lerp(player.global_position + Vector3(0, 1.55, 0), 1.0 - exp(-14.0 * dt))
 	arm.spring_length = lerpf(arm.spring_length, lerpf(LENGTH, LENGTH_NEAR, near), 1.0 - exp(-3.0 * dt))
 	arm.rotation = Vector3(-pitch, yaw + PI, 0.0)
-	cam.h_offset = 0.0
+	# shake through the lens offsets: the spring arm owns cam.position and resets would fight it
 	if shake > 0.001:
-		cam.position = Vector3(randf() - 0.5, randf() - 0.5, 0.0) * shake * 0.5
+		cam.h_offset = (randf() - 0.5) * shake * 0.5
+		cam.v_offset = (randf() - 0.5) * shake * 0.5
 		shake *= pow(0.004, dt)
 	else:
-		cam.position = Vector3.ZERO
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0

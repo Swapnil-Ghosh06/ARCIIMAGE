@@ -57,3 +57,14 @@ func test_low_fps_full_speed() -> void:
 	var real := (Time.get_ticks_msec() - t0) / 1000.0
 	game_time = ticks / float(Engine.physics_ticks_per_second)
 	T.near(game_time / real, 1.0, 0.1, "game time per real second at 10 fps")
+
+## The spring arm owns the camera's distance: nothing may snap it back into the knight's head.
+func test_camera_stays_behind_player() -> void:
+	await _start()
+	var cam: CamRig = main.cam
+	Feel.shake(1.0)
+	var closest := INF
+	for f in 60:
+		await tree.process_frame
+		closest = minf(closest, cam.cam.global_position.distance_to(main.player.global_position + Vector3(0, 1.55, 0)))
+	T.ok(closest > 3.0, "camera came within %.2f m of the player's head" % closest)
