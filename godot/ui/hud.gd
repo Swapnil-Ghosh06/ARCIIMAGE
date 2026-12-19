@@ -19,6 +19,7 @@ var marker: Label
 var squad: Array = [] # [companion, hp bar, name label]
 var revive_hint: Label
 var vignette: ColorRect
+var spell_key: Control
 var _hurt := 0.0
 
 func bind(p: Player, d: Dragon, mates: Array = []) -> void:
@@ -93,8 +94,11 @@ func bind(p: Player, d: Dragon, mates: Array = []) -> void:
 	keys.position = Vector2(-300, -84)
 	keys.add_theme_constant_override("separation", 10)
 	root.add_child(keys)
-	for k in [["J", "Combo"], ["K", "Whirlwind"], ["Space", "Roll"], ["Q", "Guard"], ["F", "Flask"], ["Tab", "Lock on"]]:
-		keys.add_child(_key(k[0], k[1]))
+	for k in [["J", "Combo"], ["K", "Whirlwind"], ["R", "Ember lance"], ["Space", "Roll"], ["Q", "Guard"], ["F", "Flask"], ["Tab", "Lock on"]]:
+		var kc := _key(k[0], k[1])
+		keys.add_child(kc)
+		if k[0] == "R":
+			spell_key = kc
 	marker = _label("•", 34, Color(1, 0.9, 0.75, 0.9))
 	root.add_child(marker)
 	vignette = ColorRect.new()
@@ -113,6 +117,8 @@ func _process(dt: float) -> void:
 	hp_text.text = "%d / %d" % [ceili(player.vitals.hp), player.vitals.max_hp]
 	st_bar.value = player.vitals.stamina
 	flask_text.text = "Flasks  %d" % player.flasks
+	if spell_key: # dim while the lance recharges
+		spell_key.modulate = Color(1, 1, 1, 0.35) if player.spell_cd > 0.0 else Color(1, 0.75, 0.45)
 	# red edges: a flash when hurt, a slow pulse when close to death
 	_hurt = maxf(0.0, _hurt - dt * 1.6)
 	var low := clampf(1.0 - player.vitals.hp / (player.vitals.max_hp * 0.3), 0.0, 1.0) if player.state != &"dead" else 0.0

@@ -89,3 +89,33 @@ func test_guard_front_only() -> void:
 	p.vitals.iframes = 0.0
 	p.receive_hit(50, p.global_position + Vector3(0, 0, -3), 0.0, false) # from behind
 	T.near(hp0 - p.vitals.hp, 50.0, 0.6, "hit from behind takes full damage")
+
+func test_movement_has_weight() -> void:
+	var s := await _setup(Vector3(0, 0, 30))
+	var p: Player = s[0]
+	p.move_input = Vector2(0, 1)
+	await tree.physics_frame
+	await tree.physics_frame
+	var early := Vector2(p.velocity.x, p.velocity.z).length()
+	T.ok(early > 0.0 and early < Player.WALK * 0.8, "ramps up instead of snapping (%.2f)" % early)
+	await Fixture.frames(tree, 30)
+	T.ok(Vector2(p.velocity.x, p.velocity.z).length() > Player.WALK * 0.95, "reaches walking speed")
+	p.move_input = Vector2.ZERO
+	await tree.physics_frame
+	T.ok(Vector2(p.velocity.x, p.velocity.z).length() > 0.5, "slides a little when stopping")
+
+func test_ember_lance_hits_and_cools_down() -> void:
+	root = Fixture.world(tree)
+	var p := Fixture.player(root)
+	var d := Fixture.dragon(root, Vector3(0, 0, 9))
+	d.set_physics_process(false) # a still target
+	await Fixture.frames(tree, 2)
+	var hp0 := d.hp
+	p.press(&"spell")
+	await Fixture.frames(tree, 90)
+	T.ok(hp0 - d.hp >= Player.SPELL.dmg * 0.9, "the lance landed (%d damage)" % (hp0 - d.hp))
+	T.ok(p.spell_cd > 0.0, "the spell is cooling down")
+	var hp1 := d.hp
+	p.press(&"spell")
+	await Fixture.frames(tree, 60)
+	T.eq(d.hp, hp1, "no second cast during the cooldown")

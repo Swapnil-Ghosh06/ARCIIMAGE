@@ -18,6 +18,8 @@ const HEAL_AMOUNT := 45.0
 const HEAL_RANGE := 11.0
 const HEAL_BELOW := 0.7
 const REVIVE_FRACTION := 0.45
+const CLEAVE := { dmg = 34, radius = 4.0, cd = 12.0 } # the barbarian's ember cleave
+const HEX_EVERY := 4 # every 4th rogue shot is a hex bolt
 
 @export var role: StringName = &"brute"
 var leader: Node3D # the player: companions hold a slot behind them when there is nothing to fight
@@ -32,6 +34,9 @@ var _cfg: Dictionary
 var _ap: AnimationPlayer
 var _cd := 0.0
 var _heal_cd := 2.0
+var cleave_cd := 5.0
+var cleaves := 0
+var _shots := 0
 var _timer := 0.0
 var _danger_t := 0.0
 var _swing := 0
@@ -64,6 +69,7 @@ func _ready() -> void:
 func _physics_process(dt: float) -> void:
 	_cd -= dt
 	_heal_cd -= dt
+	cleave_cd -= dt
 	_timer -= dt
 	velocity.x = 0.0
 	velocity.z = 0.0
@@ -117,6 +123,11 @@ func _think(dt: float) -> void:
 			_go_to(target.global_position, 5.6, dt)
 			return
 		_face(target.global_position, 10.0, dt)
+		if cleave_cd <= 0.0:
+			cleave_cd = CLEAVE.cd
+			_target = target
+			_start_cast(&"2H_Melee_Attack_Spin", &"cleave", 1.1)
+			return
 		if _cd <= 0.0:
 			_swing ^= 1
 			_target = target
@@ -136,7 +147,8 @@ func _think(dt: float) -> void:
 			_start_cast(&"Spellcast_Shoot", &"bolt", 1.2)
 		else:
 			_cd = 1.5 + randf() * 0.4
-			_start_cast(&"1H_Ranged_Shoot", &"arrow", 1.3)
+			_shots += 1
+			_start_cast(&"1H_Ranged_Shoot", &"hex" if _shots % HEX_EVERY == 0 else &"arrow", 1.3)
 		return
 	if d < want - 3.0:
 		_move(_flat(global_position - target.global_position).normalized(), 4.5, false)
@@ -174,13 +186,22 @@ func _cast_tick() -> void:
 				Mind.observe_heal(ally_index, amt)
 				Sfx.play(&"heal", h.global_position, -2.0)
 				Feel.number(h.global_position + Vector3(0, 2, 0), "+%d" % roundi(amt), &"heal")
-		&"bolt", &"arrow":
+		&"cleave":
+			var at := global_position
+			Feel.ring(at, CLEAVE.radius, Color(1, 0.45, 0.12, 0.85))
+			Sfx.play(&"slam", at, -2.0, 1.3)
+			cleaves += 1
+			for h in get_tree().get_nodes_in_group(&"hurtable"):
+				if h.get(&"state") != &"dead" and _edge(h) <= CLEAVE.radius:
+					h.on_hit(CLEAVE.dmg, self)
+		&"bolt", &"arrow", &"hex":
 			if is_instance_valid(_target):
 				var fwd := Vector3(sin(face_yaw), 0.0, cos(face_yaw))
 				var from := global_position + fwd * 0.6 + Vector3(0, 1.3, 0)
-				var bolt := _cast == &"bolt"
-				Sfx.play(_cast, from, -4.0)
-				Projectile.shoot(get_parent(), from, _target, 15.0 if bolt else 12.0, 20.0 if bolt else 34.0, self, _cast)
+				var bolt := _cast != &"arrow"
+				Sfx.play(&"bolt" if bolt else &"arrow", from, -4.0)
+				var dmg := 15.0 if _cast == &"bolt" else (24.0 if _cast == &"hex" else 12.0)
+				Projectile.shoot(get_parent(), from, _target, dmg, 20.0 if bolt else 34.0, self, _cast)
 
 ## Damage from an enemy. Companions do not guard or roll: they dodge by running out of telegraphs.
 func receive_hit(dmg: int, from: Vector3, knock: float, _unblockable: bool) -> bool:

@@ -106,3 +106,12 @@ func test_roll_emits_rolled() -> void:
 	p.press(&"roll")
 	await Fixture.frames(tree, 3)
 	T.eq(dirs.size(), 1, "one roll signal")
+
+func test_brute_ember_cleave() -> void:
+	root = Fixture.world(tree)
+	var d := Fixture.dragon(root, Vector3(0, 0, 5))
+	d.set_physics_process(false)
+	var c := Fixture.companion(root, &"brute", Vector3(0, 0, 0.6))
+	c.cleave_cd = 0.0
+	await Fixture.frames(tree, 120)
+	T.ok(Sfx.played.get(&"slam", 0) > 0 and c.cleaves > 0, "the barbarian cast an ember cleave")

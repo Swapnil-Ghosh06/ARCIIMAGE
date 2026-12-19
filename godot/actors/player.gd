@@ -20,6 +20,10 @@ const LUNGE_STOP := 1.4
 const ROLL_SPEED := 7.5
 const SPRINT_DRAIN := 14.0
 const FLASK_HEAL := 60
+const ACCEL := 34.0 # m/s^2 speeding up; full walk in ~0.15 s, so the knight has weight
+const BRAKE := 20.0 # m/s^2 slowing down: a short slide when stopping
+## Ember Lance: a homing orb of fire from the knight's hand.
+const SPELL := { dmg = 46, stam = 22.0, cd = 7.0, fire_at = 0.42, speed = 22.0, range = 30.0 }
 const REVIVE_TIME := 2.2
 const REVIVE_RANGE := 2.4
 const HURTBOX_MASK := 4 # layer 3: enemy hurtboxes
@@ -39,6 +43,7 @@ var revive_progress := 0.0 # 0..1 while holding E over a downed companion
 var flasks := 3
 var face_yaw := 0.0
 var controllable := true
+var spell_cd := 0.0
 
 var _buf := InputBuffer.new()
 var _swing := Swing.new()
@@ -54,6 +59,8 @@ var _healed := false
 var _slot := 0
 var _ap: AnimationPlayer
 var _spin_shape := SphereShape3D.new()
+var _move := Vector2.ZERO # locomotion velocity, eased toward the wish
+var _cast_done := false
 
 @onready var model: Node3D = $Model
 @onready var hitbox: Area3D = $Hitbox
@@ -73,6 +80,7 @@ func _physics_process(dt: float) -> void:
 	_t += dt
 	_state_t += dt
 	_combo_window -= dt
+	spell_cd = maxf(0.0, spell_cd - dt)
 	if use_device_input:
 		_read_device()
 	vitals.tick(dt, state == &"guard")
@@ -92,7 +100,7 @@ func _read_device() -> void:
 	guard_held = Input.is_action_pressed(&"guard")
 	sprint_held = Input.is_action_pressed(&"sprint")
 	interact_held = Input.is_action_pressed(&"interact")
-	for a in [&"attack_light", &"attack_heavy", &"roll", &"flask"]:
+	for a in [&"attack_light", &"attack_heavy", &"roll", &"flask", &"spell"]:
 		if Input.is_action_just_pressed(a):
 			press(a)
 
@@ -122,6 +130,8 @@ func _choose_action() -> void:
 		_queued = 0
 		if _start_attack(Attacks.LIGHT[_combo]):
 			_combo += 1
+	elif can_act and _buf.consume(&"spell", _t):
+		_start_spell()
 	elif can_act and _buf.consume(&"flask", _t):
 		_start_flask()
 
@@ -172,6 +182,21 @@ func _run_state(dt: float) -> void:
 			velocity.x = _roll_dir.x * sp
 			velocity.z = _roll_dir.z * sp
 			if k >= 1.0:
+				_enter(&"free")
+		&"spell":
+			velocity.x = 0.0
+			velocity.z = 0.0
+			var t := _spell_target()
+			if t:
+				_face_toward(t.global_position, 10.0, dt)
+			if not _cast_done and _state_t >= _dur * SPELL.fire_at:
+				_cast_done = true
+				var hand := global_position + _forward() * 0.7 + Vector3(0, 1.4, 0)
+				Sfx.play(&"bolt", hand, 0.0, 0.7)
+				Feel.sparks(hand, Color(1, 0.5, 0.15), 14, 4.0)
+				if t:
+					Projectile.shoot(get_parent(), hand, t, SPELL.dmg, SPELL.speed, self, &"ember")
+			if _state_t >= _dur:
 				_enter(&"free")
 		&"flask":
 			if not _healed and _state_t >= _dur * 0.45:
@@ -240,6 +265,30 @@ func _start_roll() -> void:
 	_combo = 0
 	_enter(&"roll")
 
+func _start_spell() -> void:
+	if spell_cd > 0.0 or not vitals.try_spend(SPELL.stam):
+		stamina_refused.emit()
+		return
+	spell_cd = SPELL.cd
+	_cast_done = false
+	_queued = 0
+	_combo = 0
+	_dur = _act(&"Spellcast_Shoot", 1.3)
+	_enter(&"spell")
+
+## Who the lance flies at: the lock target, else the nearest enemy in range.
+func _spell_target() -> Node3D:
+	if lock_target and is_instance_valid(lock_target):
+		return lock_target
+	var best: Node3D = null
+	var bd: float = SPELL.range
+	for h in get_tree().get_nodes_in_group(&"hurtable"):
+		var d := global_position.distance_to(h.global_position)
+		if d < bd and h.get(&"state") != &"dead":
+			best = h
+			bd = d
+	return best
+
 func _start_flask() -> void:
 	if flasks <= 0:
 		stamina_refused.emit()
@@ -301,6 +350,7 @@ func downed_near() -> Node3D:
 # ------------------------------------------------------------------ helpers
 func _enter(s: StringName) -> void:
 	state = s
+	_move = Vector2(velocity.x - _knock.x, velocity.z - _knock.z) # carry momentum into the next state
 	_state_t = 0.0
 	hitbox.monitoring = false
 
@@ -316,7 +366,9 @@ func _wish() -> Vector3:
 	return Vector3(sin(y) * move_input.y - cos(y) * move_input.x, 0.0, cos(y) * move_input.y + sin(y) * move_input.x)
 
 func _locomote(wish: Vector3, speed: float, dt: float, lock: Node3D, quiet := false) -> void:
-	var v := wish * speed
+	var want := Vector2(wish.x, wish.z) * speed
+	_move = _move.move_toward(want, (ACCEL if want.length() > _move.length() else BRAKE) * dt)
+	var v := Vector3(_move.x, 0.0, _move.y)
 	velocity.x = v.x
 	velocity.z = v.z
 	if lock:
