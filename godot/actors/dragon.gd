@@ -13,8 +13,8 @@ signal slam(strength: float) # camera shake hook
 enum Kind { BITE, FIRE, DIVE, TAIL, GUST }
 const NAMES := ["Bite", "Fire breath", "Dive", "Tail sweep", "Wing gust"]
 const MAX_HP := 3200
-const HEIGHT := 9.5
-const HOVER := 1.4
+const HEIGHT := 15.0
+const HOVER := 0.0 # it stalks on the ground; it only takes off to dive or gust
 const STALK_SPEED := 3.2
 const IDLE_WAIT := [1.5, 1.0, 0.8]
 const RECOVER := [1.5, 1.1, 0.8]
@@ -36,6 +36,7 @@ var _t := 0.0
 var _stagger_at := 0.8
 var _tele: Telegraph
 var _ap: AnimationPlayer
+var pose: DragonPose
 var _forced := -1
 var _head: Node3D
 var _hurt_shapes: Array[CollisionShape3D] = []
@@ -53,19 +54,18 @@ func _ready() -> void:
 	_fit_model()
 	_recolor()
 	_ap = model.find_children("*", "AnimationPlayer", true, false)[0]
-	var fly := _clip(&"Dragon_Flying")
-	if fly:
-		_ap.get_animation(fly).loop_mode = Animation.LOOP_LINEAR
-		_ap.play(fly)
+	for c in [&"Idle Stand", &"Walk", &"Run", &"Fly", &"Idle Sit"]:
+		if _ap.has_animation(c):
+			_ap.get_animation(c).loop_mode = Animation.LOOP_LINEAR
+	_ap.play(&"Idle Stand")
+	pose = DragonPose.new()
+	model.find_children("*", "Skeleton3D", true, false)[0].add_child(pose)
 	_attach_hurtboxes()
 	for cs in $Hurtbox.find_children("*", "CollisionShape3D", true, false):
 		_hurt_shapes.append(cs)
 
 func _clip(short: StringName) -> StringName:
-	for a in _ap.get_animation_list():
-		if a.ends_with(short):
-			return a
-	return &""
+	return short if _ap.has_animation(short) else &""
 
 func _anim(short: StringName, speed := 1.0, blend := 0.2) -> void:
 	var c := _clip(short)
@@ -99,20 +99,20 @@ func on_hit(dmg: int, from: Node3D) -> void:
 		_stagger_at -= 0.2
 		_end_attack()
 		_enter(&"stagger")
-		_anim(&"Dragon_Hit", 0.8)
+		_anim(&"Idle Sit", 0.6, 0.3)
 
 func _enrage(p: int) -> void:
 	phase = p
 	_end_attack()
 	_enter(&"roar")
 	Sfx.play(&"roar", global_position, 4.0)
-	_anim(&"Dragon_Attack", 0.6)
+	_anim(&"Idle Stand", 0.8)
 	slam.emit(0.9)
 
 func _die() -> void:
 	_end_attack()
 	_enter(&"dead")
-	_anim(&"Dragon_Death", 0.6)
+	_anim(&"Idle Sit", 0.4, 0.5)
 	Sfx.play(&"roar", global_position, 4.0, 0.7)
 	slam.emit(1.0)
 	died.emit()
@@ -248,6 +248,7 @@ func _physics_process(dt: float) -> void:
 				_back_to_idle()
 		&"dead":
 			rig.position.y = lerpf(rig.position.y, -0.6, dt * 1.5)
+	_drive_look()
 	move_and_slide()
 	if is_airborne() != _airborne: # nothing can reach it up there: disable every hurtbox
 		_airborne = is_airborne()
@@ -264,14 +265,14 @@ func _run_windup(dt: float, fast: float) -> void:
 			_tele.progress = _t / (TAIL.windup * fast)
 			rig.position.y = lerpf(rig.position.y, 0.5, dt * 5.0)
 			if _tele.progress >= 1.0:
-				_anim(&"Dragon_Attack2", 1.4)
+				_anim(&"Walk", 2.2, 0.1)
 				_enter(&"attack")
 			return
 		Kind.GUST:
 			_tele.progress = _t / (GUST.windup * fast)
 			rig.position.y = lerpf(rig.position.y, HOVER + GUST.rise, dt * 3.0)
 			if _tele.progress >= 1.0:
-				_anim(&"Dragon_Attack2", 1.1)
+				_anim(&"Fly", 1.6, 0.1)
 				_strike(GUST.dmg, GUST.knock)
 				Sfx.play(&"whoosh", global_position, 4.0, 0.8)
 				Feel.ring(global_position, GUST.radius, Color(0.7, 0.75, 0.8, 0.5))
@@ -286,7 +287,7 @@ func _run_windup(dt: float, fast: float) -> void:
 		if k >= 0.55:
 			if not atk.get("lunged", false):
 				atk.lunged = true
-				_anim(&"Dragon_Attack", 0.9)
+				_anim(&"Run", 1.5, 0.1)
 			var to: Vector3 = atk.spot - global_position
 			to.y = 0.0
 			if to.length() > 3.5:
@@ -307,7 +308,7 @@ func _run_windup(dt: float, fast: float) -> void:
 		_tele.rotation.y = rotation.y
 		rig.position.y = lerpf(rig.position.y, HOVER + 1.2, dt * 3.0)
 		if k >= 1.0:
-			_anim(&"Dragon_Attack2", 0.95)
+			_anim(&"Idle Stand", 0.7)
 			fire.emitting = true
 			Sfx.loop(&"fire", true, self, 2.0)
 			_enter(&"attack")
@@ -383,7 +384,7 @@ func _dive_windup(dt: float, fast: float) -> void:
 	_turn_toward(_tele.global_position, 3.0, dt)
 	if k >= DIVE.track * fast:
 		atk.spot = Vector3(_tele.global_position.x, global_position.y, _tele.global_position.z)
-		_anim(&"Dragon_Attack", 1.2)
+		_anim(&"Fly", 1.8, 0.15)
 		_enter(&"attack")
 
 func _clamp_arena(p: Vector3) -> Vector3:
@@ -403,11 +404,46 @@ func _to_recover() -> void:
 
 func _back_to_idle() -> void:
 	_enter(&"idle")
-	_anim(&"Dragon_Flying", 1.0, 0.3)
+	_anim(&"Idle Stand", 1.0, 0.3)
 
 func _enter(s: StringName) -> void:
 	state = s
 	_t = 0.0
+
+# ------------------------------------------------------------------ look
+## Picks the body clip from what the dragon is doing, and sets jaw and neck so each attack reads.
+func _drive_look() -> void:
+	var jaw := 0.0
+	var pitch := 0.0
+	var k: float = _tele.progress if _tele else 0.0
+	match state:
+		&"idle":
+			var want := &"Fly" if rig.position.y > 2.0 else (&"Walk" if velocity.length() > 0.6 else &"Idle Stand")
+			if _ap.current_animation != want:
+				_anim(want, 1.0, 0.3)
+		&"telegraph", &"attack":
+			match atk.get("kind", -1):
+				Kind.BITE:
+					jaw = 0.0 if state == &"attack" else k
+					pitch = 0.35 * k
+				Kind.FIRE:
+					jaw = 1.0 if state == &"attack" else 0.4 * k
+					pitch = 0.25 if state == &"attack" else -0.5 * k # rear up, then pour it down
+				Kind.GUST:
+					jaw = 0.6 * k
+					pitch = -0.3
+				Kind.TAIL:
+					pitch = 0.2
+		&"roar":
+			jaw = 1.0
+			pitch = -0.7
+		&"stagger":
+			pitch = 0.5
+			jaw = 0.3
+		&"dead":
+			pitch = 0.6
+	pose.jaw = jaw
+	pose.neck_pitch = pitch
 
 # ------------------------------------------------------------------ helpers
 func _nearest_hero() -> Node3D:
@@ -442,41 +478,42 @@ func _fit_model() -> void:
 	if box.size.y > 0.0:
 		model.scale *= HEIGHT / box.size.y
 
-## Dark scales, ember belly and wings, burning eyes (same palette as the Three.js version).
+## Ashen hide over the artist's hand-painted texture, ember eyes. Every surface gets emission so a hit can flash it.
 func _recolor() -> void:
-	var looks := {
-		"Main": [Color(0x1b1719ff), Color.BLACK, 0.55, 0.25], "Belly": [Color(0x3a2014ff), Color(0x2a0800ff), 0.75, 0.0],
-		"Claws": [Color(0xb8ae98ff), Color.BLACK, 0.6, 0.0], "Wings": [Color(0x3a0c0eff), Color(0x220300ff), 0.75, 0.0],
-		"Eyes": [Color(0xff5a10ff), Color(0xff4000ff), 0.5, 0.0],
-	}
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
 		for s in m.mesh.get_surface_count():
-			var src := m.mesh.surface_get_material(s)
-			var name := src.resource_name if src else "Main"
-			var l: Array = looks.get(name, looks["Main"])
-			var mat := StandardMaterial3D.new()
-			mat.albedo_color = l[0]
-			mat.roughness = l[2]
-			mat.metallic = l[3]
-			mat.emission_enabled = true # all surfaces, so a hit can flash them
-			mat.emission = l[1]
-			mat.emission_energy_multiplier = 6.0 if name == "Eyes" else 1.0
-			_mats.append([mat, l[1], mat.emission_energy_multiplier])
-			mat.rim_enabled = true
-			mat.rim = 0.4
-			mat.rim_tint = 0.8
+			var src := m.mesh.surface_get_material(s) as StandardMaterial3D
+			var mat: StandardMaterial3D = src.duplicate() if src else StandardMaterial3D.new()
+			var name := src.resource_name if src else ""
+			var base := Color.BLACK
+			var energy := 1.0
+			if name == "Material.001": # eyes
+				mat.albedo_color = Color(1, 0.45, 0.1)
+				base = Color(1, 0.35, 0.05)
+				energy = 5.0
+			elif name == "Low_Poly_Bake": # hide
+				mat.albedo_color = Color(0.62, 0.52, 0.48)
+				mat.roughness = 0.75
+				mat.rim_enabled = true
+				mat.rim = 0.35
+				mat.rim_tint = 0.7
+			mat.emission_enabled = true
+			mat.emission = base
+			mat.emission_energy_multiplier = energy
+			_mats.append([mat, base, energy])
 			m.set_surface_override_material(s, mat)
 
 ## Hurtboxes that follow the animation: head and tail ride bone attachments; the body capsule is in the scene.
 func _attach_hurtboxes() -> void:
 	var sk: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
 	var undo := 1.0 / sk.global_transform.basis.get_scale().x # attachments inherit the model scale; radii stay in metres
-	for spec in [[&"Head", 1.6], [&"Tail2", 1.3], [&"Tail4", 1.0]]:
-		if sk.find_bone(spec[0]) < 0:
+	for spec in [[&"Head", "DEF-neck.004_", 1.6], [&"Tail2", "DEF-tail.004_", 1.3], [&"Tail4", "DEF-tail.009_", 1.0]]:
+		var bi := DragonPose.bone(sk, spec[1])
+		if bi < 0:
 			continue
 		var att := BoneAttachment3D.new()
-		att.bone_name = spec[0]
+		att.bone_name = sk.get_bone_name(bi)
 		sk.add_child(att)
 		var area := Area3D.new()
 		area.collision_layer = 4
@@ -485,7 +522,7 @@ func _attach_hurtboxes() -> void:
 		area.scale = Vector3.ONE * undo
 		var cs := CollisionShape3D.new()
 		var sphere := SphereShape3D.new()
-		sphere.radius = spec[1]
+		sphere.radius = spec[2]
 		cs.shape = sphere
 		area.add_child(cs)
 		att.add_child(area)

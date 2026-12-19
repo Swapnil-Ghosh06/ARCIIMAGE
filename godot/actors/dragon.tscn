@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://actors/dragon.gd" id="1"]
-[ext_resource type="PackedScene" path="res://assets/dragon.glb" id="2"]
+[ext_resource type="PackedScene" path="res://assets/dragons/european_dragon.glb" id="2"]
 
 [ext_resource type="Texture2D" path="res://fx/soft_dot.tres" id="softdot"]
 
@@ -72,7 +72,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.8, 0)
 shape = SubResource("hurt")
 
 [node name="Rig" type="Node3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4, 0)
 
 [node name="Model" parent="Rig" instance=ExtResource("2")]
 

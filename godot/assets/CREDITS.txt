@@ -1,3 +1,3 @@
-Dragon model: 'Dragon' by Quaternius, CC0 1.0 (https://poly.pizza/m/VBvzjFIYws)
+Dragon model: 'European Dragon' by Regina Cachoa, CC BY 4.0 (https://sketchfab.com/3d-models/european-dragon-82f393a2e6c048ad80c171ce3b3a7b87); recolored, procedural jaw and neck added
 Characters, skeletons, props: KayKit by Kay Lousberg, CC0 (see LICENSE-KayKit.txt)
 Sound effects (assets/sfx): synthesized for this project by tools/make_sfx.py, CC0 1.0
